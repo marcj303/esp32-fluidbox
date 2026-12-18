@@ -6,8 +6,12 @@
 // space: x and y in screen pixels, z in pixels of depth into the case.
 typedef struct {
     float x, y, z;
-    float speed;  // px/s, used to pick a colour
+    uint16_t speed;  // px/s, clamped to UINT16_MAX, used to pick a colour
+    uint8_t dye;     // 0 or 1: which of the two dye colours
 } sim_particle_view_t;
+
+// Three arrays of PARTICLE_MAX views live in internal DRAM.
+_Static_assert(sizeof(sim_particle_view_t) == 16, "particle view must stay 16 bytes");
 
 // External accelerations for one step, expressed in simulation axes.
 typedef struct {
@@ -45,6 +49,10 @@ void sim_init(void);
 
 // Re-seeds the fluid as a settled block at the bottom of the box.
 void sim_reset(void);
+
+// Tags particles left of the fluid's mean x with dye 0 and the rest with dye 1.
+// Call only from the task that calls sim_step().
+void sim_dye_split(void);
 
 // Advances the fluid by dt_real seconds of wall-clock time.
 void sim_step(float dt_real, const sim_forces_t *forces);

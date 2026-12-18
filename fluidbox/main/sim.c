@@ -42,6 +42,7 @@ typedef struct {
     float pos[PARTICLE_MAX][3];
     float vel[PARTICLE_MAX][3];
     float old[PARTICLE_MAX][3];
+    uint8_t dye[PARTICLE_MAX];
 } particles_t;
 
 static particles_t s_pool[2];
@@ -171,9 +172,25 @@ void sim_reset(void)
             s_p->old[i][a] = s_p->pos[i][a];
         }
     }
+    sim_dye_split();
 
     ESP_LOGI(TAG, "seeded %d particles (%dx%d per layer, %d layers)",
              s_count, nx, nz, (s_count + per_layer - 1) / per_layer);
+}
+
+void sim_dye_split(void)
+{
+    // The split follows the fluid, not the box centre. A pool against one wall
+    // still gets both colours.
+    float sum_x = 0.0f;
+    for (int i = 0; i < s_count; i++) {
+        sum_x += s_p->pos[i][0];
+    }
+    const float split_x = sum_x / (float)s_count;
+
+    for (int i = 0; i < s_count; i++) {
+        s_p->dye[i] = (s_p->pos[i][0] >= split_x) ? 1 : 0;
+    }
 }
 
 void sim_init(void)
@@ -237,6 +254,7 @@ static void rebuild_grid(void)
             s_alt->vel[k][a] = s_p->vel[src][a];
             s_alt->old[k][a] = s_p->old[src][a];
         }
+        s_alt->dye[k] = s_p->dye[src];
     }
 
     particles_t *swap = s_p;
@@ -767,7 +785,8 @@ static void publish(void)
         s_view_work[i].x = s_p->pos[i][0];
         s_view_work[i].y = s_p->pos[i][1];
         s_view_work[i].z = s_p->pos[i][2];
-        s_view_work[i].speed = speed;
+        s_view_work[i].speed = (speed < (float)UINT16_MAX) ? (uint16_t)speed : UINT16_MAX;
+        s_view_work[i].dye = s_p->dye[i];
 
         sum_rho += s_density[i];
         sum_speed += speed;

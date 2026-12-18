@@ -59,7 +59,8 @@ int sim_snapshot(sim_particle_view_t *out, int max)
         out[i].x = 20.0f + (float)(rem % per_row) * step;
         out[i].y = BOX_H - 20.0f - (float)layer * step;
         out[i].z = 10.0f + (float)(rem / per_row) * step;
-        out[i].speed = 60.0f;
+        out[i].speed = 60;
+        out[i].dye = (out[i].x >= BOX_W * 0.5f) ? 1 : 0;
     }
     return n;
 }
