@@ -131,9 +131,13 @@ static void sim_task(void *arg)
             dt = 1e-4f;
         }
 
+        // The fluid holds still while the screen is dark. The IMU still runs
+        // for the wake check.
         imu_read(dt, &forces);
-        sim_step(dt, &forces);
-        s_steps++;
+        if (s_screen_on) {
+            sim_step(dt, &forces);
+            s_steps++;
+        }
 
         if (now - last_button_us >= BUTTON_PERIOD_MS * 1000) {
             last_button_us = now;
@@ -190,7 +194,8 @@ static void sim_task(void *arg)
             }
         }
 
-        vTaskDelay(SIM_YIELD_TICKS);
+        // While dark, the loop runs at the button poll rate.
+        vTaskDelay(s_screen_on ? SIM_YIELD_TICKS : pdMS_TO_TICKS(BUTTON_PERIOD_MS));
     }
 }
 

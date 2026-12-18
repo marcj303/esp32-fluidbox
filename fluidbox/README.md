@@ -556,7 +556,9 @@ image burns into an AMOLED. On the AMOLED-2.06, after `IDLE_BLANK_MS` (one
 minute) without motion or a button press, the panel turns off and sleeps. Motion
 means accelerometer shake above `IDLE_SHAKE_MPS2`, so picking the board up wakes
 it and a board on a table stays dark. A PWR or BOOT press also wakes it, and
-does nothing else. The simulation keeps running while the screen is dark.
+does nothing else. While the screen is dark the simulation pauses, so core 1
+only reads the IMU and the buttons every `BUTTON_PERIOD_MS`. The fluid resumes
+from where it stopped.
 
 On battery, once the screen has been dark for `AUTO_OFF_MS` (five minutes), the
 firmware switches the board off through the AXP2101. A PWR press starts it
