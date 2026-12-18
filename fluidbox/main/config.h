@@ -244,7 +244,10 @@
 //   upright, port right      -> (+10.6, 0, 0)  up is IMU +x, so sim y = -ax
 //   right edge to the floor  -> (0, -9.6, 0)   up is IMU -y, so sim x = ay
 //
-// The AMOLED-2.06 uses the AMOLED-1.8 mapping until it is measured.
+// Measured on the AMOLED-2.06, which gives the same mapping:
+//   flat, screen up          -> (0.1, -0.7, -10.5)  up is IMU -z, so sim z = az
+//   upright, port right      -> (+9.6, -0.4, -0.3)  up is IMU +x, so sim y = -ax
+//   left edge to the floor   -> (-0.2, +9.2, +0.4)  up is IMU +y, so sim x = ay
 #define IMU_MAP_X(ax, ay, az) (ay)
 #define IMU_MAP_Y(ax, ay, az) (-(ax))
 #define IMU_MAP_Z(ax, ay, az) (az)
