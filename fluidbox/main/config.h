@@ -267,6 +267,16 @@
 #define HARD_SHAKE_LOCKOUT_MS 2000
 
 // ---------------------------------------------------------------------------
+// Touch
+// ---------------------------------------------------------------------------
+
+// A finger on the glass pushes the fluid out of a column under it. The column
+// runs the full depth of the box. The push is POKE_GAIN times gravity at the
+// centre and falls to zero at POKE_RADIUS_PX.
+#define POKE_RADIUS_PX 65.0f
+#define POKE_GAIN 8.0f
+
+// ---------------------------------------------------------------------------
 // Idle
 // ---------------------------------------------------------------------------
 

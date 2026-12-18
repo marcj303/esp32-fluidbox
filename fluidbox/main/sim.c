@@ -699,8 +699,33 @@ static void integrate_velocities(float dt, const sim_forces_t *f)
 
     const float cx = BOX_W * 0.5f, cy = BOX_H * 0.5f, cz = BOX_D * 0.5f;
 
+    // The poke column follows the view ray through the touch point, so it
+    // covers the pixels under the finger at every depth. See project() in
+    // render.c.
+    const bool poke = f->poke;
+    const float poke_x = f->poke_x, poke_y = f->poke_y;
+    const float ray_x = (poke_x - cx) / PROJ_FOCAL;
+    const float ray_y = (poke_y - cy) / PROJ_FOCAL;
+    const float poke_r2 = POKE_RADIUS_PX * POKE_RADIUS_PX;
+    const float poke_acc = POKE_GAIN * GRAVITY_GAIN * GRAVITY_MPS2 * PX_PER_METER;
+
     for (int i = 0; i < s_count; i++) {
         float accx = gx, accy = gy, accz = gz;
+
+        if (poke) {
+            const float z = s_p->pos[i][2];
+            const float dx = s_p->pos[i][0] - (poke_x + ray_x * z);
+            const float dy = s_p->pos[i][1] - (poke_y + ray_y * z);
+            const float d2 = dx * dx + dy * dy;
+            // A particle on the axis has no outward direction.
+            if (d2 < poke_r2 && d2 > 1e-6f) {
+                const float d = sqrtf(d2);
+                // Full strength on the axis, zero at the radius.
+                const float a = poke_acc * (1.0f - d / POKE_RADIUS_PX) / d;
+                accx += a * dx;
+                accy += a * dy;
+            }
+        }
 
         if (rotating) {
             const float rx = s_p->pos[i][0] - cx;

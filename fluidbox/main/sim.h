@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 // Per-particle state handed to the renderer. Positions are in simulation
@@ -18,6 +19,8 @@ typedef struct {
     float gravity[3];  // px/s^2, gravity plus the shake pseudo-force
     float omega[3];    // rad/s, box angular velocity
     float alpha[3];    // rad/s^2, box angular acceleration
+    bool poke;         // a finger is on the glass at poke_x, poke_y
+    float poke_x, poke_y;  // screen px
 } sim_forces_t;
 
 // Diagnostics, logged periodically so the solver can be tuned from the serial
