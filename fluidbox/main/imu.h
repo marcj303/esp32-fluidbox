@@ -30,3 +30,7 @@ int64_t imu_last_motion_us(void);
 // Largest shake magnitude in m/s^2 since the previous call, for the stats log.
 // Clears the peak.
 float imu_take_peak_shake(void);
+
+// Returns true exactly once per hard shake (see HARD_SHAKE_MPS2). Call from
+// the task that calls imu_read().
+bool imu_take_hard_shake(void);

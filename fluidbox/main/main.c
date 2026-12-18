@@ -154,6 +154,13 @@ static void sim_task(void *arg)
             }
         }
 
+        // A hard shake on a dark screen only wakes it, through the motion check
+        // below.
+        if (imu_take_hard_shake() && s_screen_on) {
+            ESP_LOGI(TAG, "hard shake, splitting dye");
+            sim_dye_split();
+        }
+
         const int64_t motion_us = imu_last_motion_us();
         if (motion_us > last_active_us) {
             last_active_us = motion_us;

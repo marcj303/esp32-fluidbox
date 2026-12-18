@@ -36,6 +36,12 @@ static int64_t s_last_motion_us;
 // Squared, so a sample costs a compare and no square root.
 static float s_peak_shake_sq;
 
+// Hard-shake detector state. Simulation task only.
+static int64_t s_hard_window_us;   // first counted sample of the window
+static int s_hard_count;
+static int64_t s_hard_lockout_us;  // samples before this time are ignored
+static bool s_hard_shake_pending;
+
 static esp_err_t detect_address(i2c_master_bus_handle_t bus, uint8_t *address)
 {
     const uint8_t candidates[] = {QMI8658_ADDRESS_HIGH, QMI8658_ADDRESS_LOW};
@@ -120,6 +126,31 @@ float imu_take_peak_shake(void)
     return peak;
 }
 
+bool imu_take_hard_shake(void)
+{
+    const bool fired = s_hard_shake_pending;
+    s_hard_shake_pending = false;
+    return fired;
+}
+
+static void detect_hard_shake(float shake_sq, int64_t now)
+{
+    if (now < s_hard_lockout_us || shake_sq <= HARD_SHAKE_MPS2 * HARD_SHAKE_MPS2) {
+        return;
+    }
+
+    if (s_hard_count == 0 || now - s_hard_window_us > (int64_t)HARD_SHAKE_WINDOW_MS * 1000) {
+        s_hard_window_us = now;
+        s_hard_count = 0;
+    }
+
+    if (++s_hard_count >= HARD_SHAKE_COUNT) {
+        s_hard_count = 0;
+        s_hard_lockout_us = now + (int64_t)HARD_SHAKE_LOCKOUT_MS * 1000;
+        s_hard_shake_pending = true;
+    }
+}
+
 bool imu_read(float dt, sim_forces_t *out)
 {
     if (!s_ready) {
@@ -189,12 +220,14 @@ bool imu_read(float dt, sim_forces_t *out)
     const float shake_px = SHAKE_GAIN * PX_PER_METER;
 
     const float shake_sq = shake_x * shake_x + shake_y * shake_y + shake_z * shake_z;
+    const int64_t now = esp_timer_get_time();
     if (shake_sq > IDLE_SHAKE_MPS2 * IDLE_SHAKE_MPS2) {
-        s_last_motion_us = esp_timer_get_time();
+        s_last_motion_us = now;
     }
     if (shake_sq > s_peak_shake_sq) {
         s_peak_shake_sq = shake_sq;
     }
+    detect_hard_shake(shake_sq, now);
 
     out->gravity[0] = dx * g_px - shake_x * shake_px;
     out->gravity[1] = dy * g_px - shake_y * shake_px;
