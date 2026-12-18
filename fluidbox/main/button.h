@@ -5,11 +5,12 @@
 #include "driver/i2c_master.h"
 #include "esp_err.h"
 
-// The PWR side button, read through pin 4 of the TCA9554 IO expander.
+// The PWR side button. The AMOLED-1.8 reads it through pin 4 of the TCA9554 IO
+// expander. The AMOLED-2.06 reads it on GPIO10.
 //
-// Only short presses are reported. Holding PWR for six seconds is wired
-// straight into the AXP2101 power chip and cuts power in hardware, so that
-// behaviour is left alone.
+// Only short presses are reported. A long hold is wired straight into the
+// AXP2101 power chip and cuts power in hardware, so that behaviour is left
+// alone.
 
 esp_err_t button_init(i2c_master_bus_handle_t bus);
 

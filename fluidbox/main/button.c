@@ -1,25 +1,35 @@
 #include "button.h"
 
+#include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "sdkconfig.h"
 
+#if CONFIG_FLUIDBOX_BOARD_AMOLED_18
 #define EXPANDER_ADDR 0x20
 #define EXPANDER_SPEED_HZ 400000
 #define EXPANDER_REG_INPUT 0x00
 #define EXPANDER_REG_CONFIG 0x03
 
 #define PWR_BIT (1 << 4)  // EXIO4, reads high while the button is held
+#else
+// SYS_OUT, an inverted copy of the AXP2101 PWRON line. Reads high while the
+// button is held. The board has an external pull-up.
+#define PWR_GPIO GPIO_NUM_10
+#endif
 
 #define DEBOUNCE_SAMPLES 2
 #define SHORT_PRESS_MAX_MS 1500
 
 static const char *TAG = "button";
 
-static i2c_master_dev_handle_t s_dev;
 static bool s_stable_state;
 static int s_agree_count;
 static int64_t s_press_started_us;
 static bool s_pending_short_press;
+
+#if CONFIG_FLUIDBOX_BOARD_AMOLED_18
+static i2c_master_dev_handle_t s_dev;
 static uint8_t s_last_raw = 0xFF;
 
 static esp_err_t read_reg(uint8_t reg, uint8_t *value)
@@ -71,7 +81,7 @@ esp_err_t button_init(i2c_master_bus_handle_t bus)
     return ESP_OK;
 }
 
-bool button_take_short_press(void)
+static bool read_pressed(bool *pressed)
 {
     uint8_t input = 0;
     if (read_reg(EXPANDER_REG_INPUT, &input) != ESP_OK) {
@@ -85,7 +95,44 @@ bool button_take_short_press(void)
         s_last_raw = input;
     }
 
-    const bool pressed = (input & PWR_BIT) != 0;
+    *pressed = (input & PWR_BIT) != 0;
+    return true;
+}
+#else
+esp_err_t button_init(i2c_master_bus_handle_t bus)
+{
+    (void)bus;
+
+    const gpio_config_t cfg = {
+        .pin_bit_mask = 1ULL << PWR_GPIO,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    const esp_err_t ret = gpio_config(&cfg);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "GPIO%d config failed: %s", PWR_GPIO, esp_err_to_name(ret));
+        return ret;
+    }
+
+    ESP_LOGI(TAG, "PWR button ready on GPIO%d (level %d)", PWR_GPIO, gpio_get_level(PWR_GPIO));
+    return ESP_OK;
+}
+
+static bool read_pressed(bool *pressed)
+{
+    *pressed = gpio_get_level(PWR_GPIO) != 0;
+    return true;
+}
+#endif
+
+bool button_take_short_press(void)
+{
+    bool pressed;
+    if (!read_pressed(&pressed)) {
+        return false;
+    }
 
     if (pressed == s_stable_state) {
         s_agree_count = 0;
