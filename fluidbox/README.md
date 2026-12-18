@@ -557,16 +557,37 @@ keep `HARD_SHAKE_MPS2` above it. The IMU is read once per simulation step, about
 38 times a second, so a single sharp jolt can fall between two reads. A sustained
 shake is still caught.
 
+### Poking the fluid
+
+On the AMOLED-2.06, a finger on the glass pushes the fluid away. The firmware
+polls the FT3168 touch controller every `BUTTON_PERIOD_MS` (25 ms) over I2C. The
+touch point drives a column of outward acceleration through the full depth of
+the box. The push is `POKE_GAIN` (8) times gravity on the column's axis and falls
+to zero at `POKE_RADIUS_PX` (65 px). A finger held still opens a hole, and a
+swipe pushes the fluid ahead of it. The push changes velocity only, so a fast
+swipe never moves a particle directly.
+
+The column follows the view ray through the touch point, the same projection the
+renderer uses, so the hole draws under the fingertip at every depth. A straight
+column would clear fluid at the back of the box that draws up to about 85 px
+closer to the screen centre.
+
+A touch counts as activity for the idle blank, and a touch on a dark screen only
+wakes it. The touch controller keeps scanning while the panel is in deep standby.
+
+The AMOLED-1.8 has no touch support here. It ships with either an FT3168 or a
+CST820, and the firmware cannot be tested on it.
+
 ### Idle blank and power-off
 
 A board left still shows a settled pool, which is a static image, and a static
 image burns into an AMOLED. On the AMOLED-2.06, after `IDLE_BLANK_MS` (one
-minute) without motion or a button press, the panel turns off and sleeps. Motion
-means accelerometer shake above `IDLE_SHAKE_MPS2`, so picking the board up wakes
-it and a board on a table stays dark. A PWR or BOOT press also wakes it, and
-does nothing else. While the screen is dark the simulation pauses, so core 1
-only reads the IMU and the buttons every `BUTTON_PERIOD_MS`. The fluid resumes
-from where it stopped.
+minute) without motion, a button press or a touch, the panel turns off and
+sleeps. Motion means accelerometer shake above `IDLE_SHAKE_MPS2`, so picking the
+board up wakes it and a board on a table stays dark. A PWR or BOOT press or a
+touch also wakes it, and does nothing else. While the screen is dark the
+simulation pauses, so core 1 only reads the IMU, the buttons and the touch every
+`BUTTON_PERIOD_MS`. The fluid resumes from where it stopped.
 
 On battery, once the screen has been dark for `AUTO_OFF_MS` (five minutes), the
 firmware switches the board off through the AXP2101. A PWR press starts it
@@ -598,6 +619,9 @@ between `accel` and `sram`.
 | `shake peak` | Below `HARD_SHAKE_MPS2` in normal play | Largest shake in m/s^2 during the period |
 | `sram` | ~149 KB | Internal heap |
 
+Events print on their own lines. A touch prints `touch at x,y` once per contact,
+with the first point in screen pixels.
+
 ---
 
 ## 6. Tuning
@@ -624,6 +648,7 @@ Everything adjustable is in [`main/config.h`](main/config.h).
 | Wake on a lighter or only a harder pick-up | `IDLE_SHAKE_MPS2` down or up |
 | Different colours, or another mode | `s_ramps` and `s_modes` in `render.c`; `s_hue_sv` for the random hues |
 | Hard shake fires during play, or never | `HARD_SHAKE_MPS2` up or down; `HARD_SHAKE_COUNT` for how long it must last |
+| Wider or stronger poke | `POKE_RADIUS_PX`; `POKE_GAIN` |
 
 ### Where the memory goes
 
@@ -650,6 +675,7 @@ DRAM. On the AMOLED-2.06 that leaves about 12 KB of static DRAM spare.
 | `main/imu.c` | QMI8658, gravity/shake separation, hard-shake detection |
 | `main/button.c` | PWR via the IO expander (1.8) or GPIO10 (2.06), BOOT on GPIO0 |
 | `main/pmu.c` | AXP2101 PWR hold time and battery power-off (2.06) |
+| `main/touch.c` | FT3168 touch point (2.06) |
 | `main/Kconfig.projbuild` | The board choice in menuconfig |
 
 The simulation runs pinned to core 1 and the renderer to core 0, so they
