@@ -6,7 +6,7 @@
 # what makes render.c pick up our display.h and esp_log.h instead of the
 # ESP-IDF ones. Nothing in fluidbox/ is modified.
 #
-# Usage: ./build.sh [particles] [mode] [seed]
+# Usage: ./build.sh [particles] [bands] [seed]
 
 set -e
 
@@ -21,7 +21,7 @@ trap 'rm -f "$here/render_host.c"' EXIT
 cc -O1 -std=c11 -Wall -I "$here" -I "$main" \
     "$here/preview.c" "$here/render_host.c" -lm -o "$out/preview"
 
-"$out/preview" "${1:-0}" "${2:-0}" "${3:-0}" > "$out/frame.ppm"
+"$out/preview" "${1:-0}" "${2:-1}" "${3:-0}" > "$out/frame.ppm"
 
 if command -v sips >/dev/null 2>&1; then
     sips -s format png "$out/frame.ppm" --out "$out/frame.png" >/dev/null

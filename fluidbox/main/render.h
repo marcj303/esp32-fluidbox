@@ -13,17 +13,14 @@ void render_init(void);
 // Makes the next frame send every band, for a panel whose contents were lost.
 void render_invalidate(void);
 
-// Selects the next colour mode and returns its name. The next frame applies
+// Selects the next colour band count, 1 to 3, then 1 again, and returns it.
+// Pass it to sim_dye_split(). The hues do not change. The next frame applies
 // it. Call from one task only.
-const char *render_next_color_mode(void);
+int render_next_band_count(void);
 
-// The number of dyes of the mode render_next_color_mode() last selected. Pass
-// it to sim_dye_split(). Call from the same task as render_next_color_mode().
-int render_dye_count(void);
-
-// Builds the ramps of the current mode from random hues derived from seed. The
-// next frame applies it. render_next_color_mode() returns to the fixed ramps.
-// Call from the same task as render_next_color_mode().
+// Steps the hues to new ones, using seed for a small random offset. The band
+// count does not change. The next frame applies it. Call from the same task
+// as render_next_band_count().
 void render_random_hues(uint32_t seed);
 
 // Takes a snapshot of the simulation and paints it. Blocks until the last

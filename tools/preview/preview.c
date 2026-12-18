@@ -4,11 +4,11 @@
 // would show. It exists so box geometry — corner radius, perspective, the
 // wireframe, the back wall — can be checked and tuned without a flash cycle.
 //
-// Usage: preview [particles] [mode] [seed] > frame.ppm
+// Usage: preview [particles] [bands] [seed] > frame.ppm
 //
 // With 0 particles you get the empty box, which is the clearest way to look at
-// the frame itself. Mode is the number of BOOT presses from the first colour
-// mode. A non-zero seed applies random hues, as a hard shake does.
+// the frame itself. Bands is the colour band count, 1 to 3. A non-zero seed
+// steps the hues once, as a hard shake does.
 
 #include <stdint.h>
 #include <stdio.h>
@@ -25,6 +25,7 @@ static uint16_t s_bands[2][BAND_PIXELS];
 static uint16_t s_frame[LCD_V_RES * LCD_H_RES];
 
 static int s_particle_count;
+static int s_color_bands = 1;
 
 uint16_t *display_acquire_band(void)
 {
@@ -61,7 +62,7 @@ int sim_snapshot(sim_particle_view_t *out, int max)
         out[i].y = BOX_H - 20.0f - (float)layer * step;
         out[i].z = 10.0f + (float)(rem / per_row) * step;
         out[i].speed = 60;
-        out[i].dye = (uint8_t)(out[i].x * (float)render_dye_count() / BOX_W);
+        out[i].dye = (uint8_t)(out[i].x * (float)s_color_bands / BOX_W);
     }
     return n;
 }
@@ -69,12 +70,13 @@ int sim_snapshot(sim_particle_view_t *out, int max)
 int main(int argc, char **argv)
 {
     s_particle_count = (argc > 1) ? atoi(argv[1]) : 0;
-    const int presses = (argc > 2) ? atoi(argv[2]) : 0;
+    const int bands = (argc > 2) ? atoi(argv[2]) : 1;
 
     render_init();
-    for (int i = 0; i < presses; i++) {
-        fprintf(stderr, "colour mode %s\n", render_next_color_mode());
+    while (s_color_bands < bands && s_color_bands < 3) {
+        s_color_bands = render_next_band_count();
     }
+    fprintf(stderr, "colour bands %d\n", s_color_bands);
     const unsigned long seed = (argc > 3) ? strtoul(argv[3], NULL, 0) : 0;
     if (seed != 0) {
         render_random_hues((uint32_t)seed);

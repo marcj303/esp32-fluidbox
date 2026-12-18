@@ -51,72 +51,33 @@ static inline uint16_t rgb565(int r, int g, int b)
 // as spray thrown off by a genuinely hard shake rather than as ordinary motion.
 #define RAMP_STOPS 4
 
-enum {
-    RAMP_WATER,
-    RAMP_LAVA,
-    RAMP_SLIME,
-    RAMP_CYAN,
-    RAMP_MAGENTA,
-    RAMP_YELLOW,
-    RAMP_COUNT
-};
-
 static const float s_ramp_t[RAMP_STOPS] = {0.00f, 0.45f, 0.78f, 1.00f};
 
-static const uint8_t s_ramps[RAMP_COUNT][RAMP_STOPS][3] = {
-    [RAMP_WATER] = {{10, 45, 165}, {40, 125, 235}, {150, 205, 250}, {255, 255, 255}},
-    [RAMP_LAVA] = {{120, 15, 0}, {220, 60, 0}, {255, 170, 30}, {255, 255, 255}},
-    [RAMP_SLIME] = {{20, 110, 20}, {70, 200, 40}, {180, 245, 110}, {255, 255, 255}},
-    [RAMP_CYAN] = {{0, 85, 105}, {0, 200, 225}, {150, 240, 250}, {255, 255, 255}},
-    [RAMP_MAGENTA] = {{105, 0, 90}, {220, 20, 190}, {250, 150, 235}, {255, 255, 255}},
-    [RAMP_YELLOW] = {{115, 95, 0}, {235, 210, 0}, {255, 240, 140}, {255, 255, 255}},
-};
-
-// A colour mode splits the fluid into dyes bands and picks one ramp per dye.
-// A palette has one dye. Every mode fills all DYE_COUNT ramps, because particles
-// keep the tags of the previous mode until the simulation splits them again.
-typedef struct {
-    const char *name;
-    uint8_t dyes;
-    uint8_t ramp[DYE_COUNT];
-} color_mode_t;
-
-static const color_mode_t s_modes[] = {
-    {"water", 1, {RAMP_WATER, RAMP_WATER, RAMP_WATER}},
-    {"lava", 1, {RAMP_LAVA, RAMP_LAVA, RAMP_LAVA}},
-    {"slime", 1, {RAMP_SLIME, RAMP_SLIME, RAMP_SLIME}},
-    {"dye", 2, {RAMP_WATER, RAMP_LAVA, RAMP_LAVA}},
-    {"cmy", 3, {RAMP_CYAN, RAMP_MAGENTA, RAMP_YELLOW}},
-};
-
-#define MODE_COUNT ((int)(sizeof(s_modes) / sizeof(s_modes[0])))
-
-// OKLCH lightness and largest chroma of the first three stops of a random-hue
-// ramp. Every hue gets the same lightness, so no hue looks darker than another.
-// The lightness matches the fixed ramps. Yellows come out mustard at the lower
-// stops, because yellow needs a high lightness. The last stop is white.
+// OKLCH lightness and largest chroma of the first three stops of a ramp. Every
+// hue gets the same lightness, so no hue looks darker than another. Yellows
+// come out mustard at the lower stops, because yellow needs a high lightness.
+// The last stop is white.
 static const float s_hue_lc[RAMP_STOPS - 1][2] = {{0.40f, 0.20f}, {0.62f, 0.20f}, {0.85f, 0.12f}};
 
 // Chroma drops in these steps until a colour fits in sRGB.
 #define CHROMA_STEP 0.005f
 #define DEG_TO_RAD 0.0174532925f
 
-// Each random hue steps this far round from the last. Steps by the golden
+// Each new hue steps this far round from the last. Steps by the golden
 // angle never come back close to an earlier hue, and many of them cover the
 // circle evenly. The seed adds up to HUE_JITTER either way.
 #define GOLDEN_ANGLE 137.508f
 #define HUE_JITTER 25.0f
 
-// Written only by render_next_color_mode() and render_random_hues(), from one
-// task. Read only by the render task.
-static volatile int s_mode_request;
-// Zero selects the fixed ramps of the mode. Any other value seeds random hues.
+// Written only by render_next_band_count() and render_random_hues(), from one
+// task. Read only by the render task. A new seed steps the hue.
+static volatile int s_bands_request = 1;
 static volatile uint32_t s_hue_seed_request;
-// The mode and seed the LUTs hold. Render task only.
-static int s_mode;
+// The band count and seed the LUTs hold. Render task only.
+static int s_bands = 1;
 static uint32_t s_hue_seed;
-// OKLCH hue in degrees of the first dye on screen. Render task only.
-static float s_hue_base;
+// OKLCH hue in degrees of the first band. Render task only.
+static float s_hue_base = COLOR_START_HUE;
 
 // OKLab to linear sRGB. The matrices are from Bjorn Ottosson, "A perceptual
 // color space for image processing" (2020).
@@ -159,34 +120,6 @@ static void oklch_to_rgb(float lum, float chroma, float h, uint8_t out[3])
     }
 }
 
-// The sRGB transfer curve, encoded to linear light.
-static float srgb_decode(float x)
-{
-    return (x <= 0.04045f) ? x / 12.92f : powf((x + 0.055f) / 1.055f, 2.4f);
-}
-
-// The OKLCH hue in degrees of an sRGB colour. Inverse of oklch_to_rgb(), with
-// the matrices from the same source.
-static float rgb_to_oklch_hue(const uint8_t rgb[3])
-{
-    const float r = srgb_decode(rgb[0] / 255.0f);
-    const float g = srgb_decode(rgb[1] / 255.0f);
-    const float b = srgb_decode(rgb[2] / 255.0f);
-    const float l = cbrtf(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b);
-    const float m = cbrtf(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b);
-    const float s = cbrtf(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b);
-    const float lab_a = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s;
-    const float lab_b = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s;
-    const float h = atan2f(lab_b, lab_a) / DEG_TO_RAD;
-    return (h < 0.0f) ? h + 360.0f : h;
-}
-
-// The hue of a fixed mode: its first dye at the second ramp stop.
-static float mode_hue(int mode)
-{
-    return rgb_to_oklch_hue(s_ramps[s_modes[mode].ramp[0]][1]);
-}
-
 static void hue_ramp(float hue, uint8_t out[RAMP_STOPS][3])
 {
     for (int s = 0; s < RAMP_STOPS - 1; s++) {
@@ -195,22 +128,14 @@ static void hue_ramp(float hue, uint8_t out[RAMP_STOPS][3])
     memset(out[RAMP_STOPS - 1], 255, 3);
 }
 
-// Fills the ramp of each dye for the current mode and seed.
-static void mode_ramps(uint8_t out[DYE_COUNT][RAMP_STOPS][3])
+// Fills the ramp of each dye. The bands take hues spaced evenly round the
+// circle from the base hue, so they contrast. Ramps past the band count repeat
+// the first, because particles keep their tags until the next split.
+static void band_ramps(uint8_t out[DYE_COUNT][RAMP_STOPS][3])
 {
-    const color_mode_t *mode = &s_modes[s_mode];
-    if (s_hue_seed == 0) {
-        for (int dye = 0; dye < DYE_COUNT; dye++) {
-            memcpy(out[dye], s_ramps[mode->ramp[dye]], sizeof(out[dye]));
-        }
-        return;
-    }
-
-    // The dyes of a mode take hues spaced evenly round the circle, so they
-    // contrast. Ramps past the mode's dye count repeat the first.
     for (int dye = 0; dye < DYE_COUNT; dye++) {
-        const int k = (dye < mode->dyes) ? dye : 0;
-        const float hue = s_hue_base + 360.0f * (float)k / (float)mode->dyes;
+        const int k = (dye < s_bands) ? dye : 0;
+        const float hue = s_hue_base + 360.0f * (float)k / (float)s_bands;
         hue_ramp(fmodf(hue, 360.0f), out[dye]);
     }
 }
@@ -242,7 +167,7 @@ static void speed_color(const uint8_t stops[RAMP_STOPS][3], float t, int *r, int
 static void build_color_lut(void)
 {
     uint8_t ramps[DYE_COUNT][RAMP_STOPS][3];
-    mode_ramps(ramps);
+    band_ramps(ramps);
 
     for (int d = 0; d < DEPTH_LEVELS; d++) {
         // Particles further into the case are darker, which is most of what
@@ -275,17 +200,11 @@ static void build_color_lut(void)
     }
 }
 
-const char *render_next_color_mode(void)
+int render_next_band_count(void)
 {
-    const int next = (s_mode_request + 1) % MODE_COUNT;
-    s_hue_seed_request = 0;
-    s_mode_request = next;
-    return s_modes[next].name;
-}
-
-int render_dye_count(void)
-{
-    return s_modes[s_mode_request].dyes;
+    const int next = (s_bands_request % DYE_COUNT) + 1;
+    s_bands_request = next;
+    return next;
 }
 
 void render_random_hues(uint32_t seed)
@@ -313,7 +232,6 @@ static inline void project(float x, float y, float z, int *out_x, int *out_y, fl
 
 void render_init(void)
 {
-    s_hue_base = mode_hue(s_mode);
     build_color_lut();
     build_disc_spans();
 
@@ -410,18 +328,14 @@ static void project_all(int n)
 
 void render_frame(void)
 {
-    // A read between the writer's two stores builds a mixed state for one
-    // frame. The next frame sees the difference and builds again.
-    const int mode = s_mode_request;
+    const int bands = s_bands_request;
     const uint32_t hue_seed = s_hue_seed_request;
-    if (mode != s_mode || hue_seed != s_hue_seed) {
-        if (hue_seed == 0) {
-            s_hue_base = mode_hue(mode);
-        } else if (hue_seed != s_hue_seed) {
+    if (bands != s_bands || hue_seed != s_hue_seed) {
+        if (hue_seed != s_hue_seed) {
             const float jitter = (float)(hue_seed % 1001u) * (HUE_JITTER / 500.0f) - HUE_JITTER;
             s_hue_base = fmodf(s_hue_base + GOLDEN_ANGLE + jitter + 360.0f, 360.0f);
         }
-        s_mode = mode;
+        s_bands = bands;
         s_hue_seed = hue_seed;
         build_color_lut();
     }

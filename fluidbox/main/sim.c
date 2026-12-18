@@ -106,7 +106,7 @@ static uint32_t s_rng = 0x2545F491u;
 // Histogram bins along x for sim_dye_split().
 #define DYE_SPLIT_BINS 64
 // The band count of the last split. sim_reset() splits into it again.
-static int s_dye_bands = 2;
+static int s_dye_bands = 1;
 
 static inline float rand_unit(void)
 {

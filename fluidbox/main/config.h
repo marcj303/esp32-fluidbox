@@ -268,7 +268,7 @@
 #define IMU_MAP_Y(ax, ay, az) (-(ax))
 #define IMU_MAP_Z(ax, ay, az) (az)
 
-// A hard shake gives the current colour mode random hues. It takes
+// A hard shake steps the colour bands to new hues. It takes
 // HARD_SHAKE_COUNT samples with shake above HARD_SHAKE_MPS2 within
 // HARD_SHAKE_WINDOW_MS. Further shakes are ignored for HARD_SHAKE_LOCKOUT_MS
 // after it fires. Keep the threshold above the "shake peak" that normal play
@@ -357,6 +357,10 @@
 // Curve applied to speed before it indexes the ramp. Below 1 it stretches the
 // low end, so gentle motion still shows colour while white stays rare.
 #define SPEED_COLOR_GAMMA 0.55f
+
+// OKLCH hue in degrees of the first colour band at power-on. 257 is a water
+// blue. A hard shake steps the hue from here.
+#define COLOR_START_HUE 257.0f
 
 // Brightness of the far plane relative to the near one, so this is the floor of
 // the depth ramp rather than the strength of it: the darkening applied is
