@@ -76,10 +76,68 @@ static const color_mode_t s_modes[] = {
 
 #define MODE_COUNT ((int)(sizeof(s_modes) / sizeof(s_modes[0])))
 
-// Written only by render_next_color_mode(). Read only by the render task.
+// Saturation and value of the first three stops of a random-hue ramp. They sit
+// close to the fixed ramps. The last stop is white.
+static const float s_hue_sv[RAMP_STOPS - 1][2] = {{0.90f, 0.55f}, {0.85f, 0.90f}, {0.50f, 1.00f}};
+
+// Written only by render_next_color_mode() and render_random_hues(), from one
+// task. Read only by the render task.
 static volatile int s_mode_request;
-// The mode the LUTs hold. Render task only.
+// Zero selects the fixed ramps of the mode. Any other value seeds random hues.
+static volatile uint32_t s_hue_seed_request;
+// The mode and seed the LUTs hold. Render task only.
 static int s_mode;
+static uint32_t s_hue_seed;
+
+// h in degrees [0, 360). s and v in [0, 1].
+static void hsv_to_rgb(float h, float s, float v, uint8_t out[3])
+{
+    const float c = v * s;
+    const float hp = h / 60.0f;
+    const float x = c * (1.0f - fabsf(fmodf(hp, 2.0f) - 1.0f));
+    float r = 0.0f, g = 0.0f, b = 0.0f;
+    switch ((int)hp) {
+    case 0: r = c; g = x; break;
+    case 1: r = x; g = c; break;
+    case 2: g = c; b = x; break;
+    case 3: g = x; b = c; break;
+    case 4: r = x; b = c; break;
+    default: r = c; b = x; break;
+    }
+    const float m = v - c;
+    out[0] = (uint8_t)((r + m) * 255.0f + 0.5f);
+    out[1] = (uint8_t)((g + m) * 255.0f + 0.5f);
+    out[2] = (uint8_t)((b + m) * 255.0f + 0.5f);
+}
+
+static void hue_ramp(float hue, uint8_t out[RAMP_STOPS][3])
+{
+    for (int s = 0; s < RAMP_STOPS - 1; s++) {
+        hsv_to_rgb(hue, s_hue_sv[s][0], s_hue_sv[s][1], out[s]);
+    }
+    memset(out[RAMP_STOPS - 1], 255, 3);
+}
+
+// Fills the ramp of each dye for the current mode and seed.
+static void mode_ramps(uint8_t out[DYE_COUNT][RAMP_STOPS][3])
+{
+    const color_mode_t *mode = &s_modes[s_mode];
+    if (s_hue_seed == 0) {
+        for (int dye = 0; dye < DYE_COUNT; dye++) {
+            memcpy(out[dye], s_ramps[mode->ramp[dye]], sizeof(out[dye]));
+        }
+        return;
+    }
+
+    // A mode with one ramp gets one hue. A mode with two ramps gets a second
+    // hue 90 to 270 degrees away, so the two dyes contrast.
+    const float h0 = (float)(s_hue_seed % 360u);
+    const float h1 = (mode->ramp[0] == mode->ramp[1])
+                         ? h0
+                         : fmodf(h0 + 90.0f + (float)((s_hue_seed >> 16) % 181u), 360.0f);
+    hue_ramp(h0, out[0]);
+    hue_ramp(h1, out[1]);
+}
 
 static void speed_color(const uint8_t stops[RAMP_STOPS][3], float t, int *r, int *g, int *b)
 {
@@ -107,6 +165,9 @@ static void speed_color(const uint8_t stops[RAMP_STOPS][3], float t, int *r, int
 // per-particle colouring is a single array read with no float maths.
 static void build_color_lut(void)
 {
+    uint8_t ramps[DYE_COUNT][RAMP_STOPS][3];
+    mode_ramps(ramps);
+
     for (int d = 0; d < DEPTH_LEVELS; d++) {
         // Particles further into the case are darker, which is most of what
         // sells the depth on a flat screen.
@@ -122,7 +183,7 @@ static void build_color_lut(void)
 
             for (int dye = 0; dye < DYE_COUNT; dye++) {
                 int r, g, b;
-                speed_color(s_ramps[s_modes[s_mode].ramp[dye]], speed_t, &r, &g, &b);
+                speed_color(ramps[dye], speed_t, &r, &g, &b);
                 s_color_lut[dye][d * SPEED_LEVELS + s] =
                     SWAP16(rgb565((int)(r * dim), (int)(g * dim), (int)(b * dim)));
 
@@ -141,8 +202,14 @@ static void build_color_lut(void)
 const char *render_next_color_mode(void)
 {
     const int next = (s_mode_request + 1) % MODE_COUNT;
+    s_hue_seed_request = 0;
     s_mode_request = next;
     return s_modes[next].name;
+}
+
+void render_random_hues(uint32_t seed)
+{
+    s_hue_seed_request = (seed != 0) ? seed : 1;
 }
 
 static void build_disc_spans(void)
@@ -261,9 +328,13 @@ static void project_all(int n)
 
 void render_frame(void)
 {
+    // A read between the writer's two stores builds a mixed state for one
+    // frame. The next frame sees the difference and builds again.
     const int mode = s_mode_request;
-    if (mode != s_mode) {
+    const uint32_t hue_seed = s_hue_seed_request;
+    if (mode != s_mode || hue_seed != s_hue_seed) {
         s_mode = mode;
+        s_hue_seed = hue_seed;
         build_color_lut();
     }
 

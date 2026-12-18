@@ -4,11 +4,11 @@
 // would show. It exists so box geometry — corner radius, perspective, the
 // wireframe, the back wall — can be checked and tuned without a flash cycle.
 //
-// Usage: preview [particles] [mode] > frame.ppm
+// Usage: preview [particles] [mode] [seed] > frame.ppm
 //
 // With 0 particles you get the empty box, which is the clearest way to look at
 // the frame itself. Mode is the number of BOOT presses from the first colour
-// mode.
+// mode. A non-zero seed applies random hues, as a hard shake does.
 
 #include <stdint.h>
 #include <stdio.h>
@@ -74,6 +74,10 @@ int main(int argc, char **argv)
     render_init();
     for (int i = 0; i < presses; i++) {
         fprintf(stderr, "colour mode %s\n", render_next_color_mode());
+    }
+    const unsigned long seed = (argc > 3) ? strtoul(argv[3], NULL, 0) : 0;
+    if (seed != 0) {
+        render_random_hues((uint32_t)seed);
     }
     render_frame();
 

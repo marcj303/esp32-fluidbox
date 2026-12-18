@@ -17,6 +17,11 @@ void render_invalidate(void);
 // it. Call from one task only.
 const char *render_next_color_mode(void);
 
+// Builds the ramps of the current mode from random hues derived from seed. The
+// next frame applies it. render_next_color_mode() returns to the fixed ramps.
+// Call from the same task as render_next_color_mode().
+void render_random_hues(uint32_t seed);
+
 // Takes a snapshot of the simulation and paints it. Blocks until the last
 // band has been handed to the DMA engine.
 void render_frame(void);
