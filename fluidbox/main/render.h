@@ -17,6 +17,10 @@ void render_invalidate(void);
 // it. Call from one task only.
 const char *render_next_color_mode(void);
 
+// The number of dyes of the mode render_next_color_mode() last selected. Pass
+// it to sim_dye_split(). Call from the same task as render_next_color_mode().
+int render_dye_count(void);
+
 // Builds the ramps of the current mode from random hues derived from seed. The
 // next frame applies it. render_next_color_mode() returns to the fixed ramps.
 // Call from the same task as render_next_color_mode().

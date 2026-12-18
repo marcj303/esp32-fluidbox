@@ -12,8 +12,8 @@
 
 #define BAND_PIXELS (LCD_H_RES * BAND_ROWS)
 
-// sim_dye_split() tags each particle 0 or 1.
-#define DYE_COUNT 2
+// sim_dye_split() tags each particle 0 to DYE_COUNT - 1.
+#define DYE_COUNT 3
 #define LUT_SIZE (DEPTH_LEVELS * SPEED_LEVELS)
 
 static uint16_t s_color_lut[DYE_COUNT][LUT_SIZE];
@@ -51,7 +51,15 @@ static inline uint16_t rgb565(int r, int g, int b)
 // as spray thrown off by a genuinely hard shake rather than as ordinary motion.
 #define RAMP_STOPS 4
 
-enum { RAMP_WATER, RAMP_LAVA, RAMP_SLIME, RAMP_COUNT };
+enum {
+    RAMP_WATER,
+    RAMP_LAVA,
+    RAMP_SLIME,
+    RAMP_CYAN,
+    RAMP_MAGENTA,
+    RAMP_YELLOW,
+    RAMP_COUNT
+};
 
 static const float s_ramp_t[RAMP_STOPS] = {0.00f, 0.45f, 0.78f, 1.00f};
 
@@ -59,19 +67,26 @@ static const uint8_t s_ramps[RAMP_COUNT][RAMP_STOPS][3] = {
     [RAMP_WATER] = {{10, 45, 165}, {40, 125, 235}, {150, 205, 250}, {255, 255, 255}},
     [RAMP_LAVA] = {{120, 15, 0}, {220, 60, 0}, {255, 170, 30}, {255, 255, 255}},
     [RAMP_SLIME] = {{20, 110, 20}, {70, 200, 40}, {180, 245, 110}, {255, 255, 255}},
+    [RAMP_CYAN] = {{0, 85, 105}, {0, 200, 225}, {150, 240, 250}, {255, 255, 255}},
+    [RAMP_MAGENTA] = {{105, 0, 90}, {220, 20, 190}, {250, 150, 235}, {255, 255, 255}},
+    [RAMP_YELLOW] = {{115, 95, 0}, {235, 210, 0}, {255, 240, 140}, {255, 255, 255}},
 };
 
-// A colour mode picks one ramp per dye. A palette uses the same ramp twice.
+// A colour mode splits the fluid into dyes bands and picks one ramp per dye.
+// A palette has one dye. Every mode fills all DYE_COUNT ramps, because particles
+// keep the tags of the previous mode until the simulation splits them again.
 typedef struct {
     const char *name;
+    uint8_t dyes;
     uint8_t ramp[DYE_COUNT];
 } color_mode_t;
 
 static const color_mode_t s_modes[] = {
-    {"water", {RAMP_WATER, RAMP_WATER}},
-    {"lava", {RAMP_LAVA, RAMP_LAVA}},
-    {"slime", {RAMP_SLIME, RAMP_SLIME}},
-    {"dye", {RAMP_WATER, RAMP_LAVA}},
+    {"water", 1, {RAMP_WATER, RAMP_WATER, RAMP_WATER}},
+    {"lava", 1, {RAMP_LAVA, RAMP_LAVA, RAMP_LAVA}},
+    {"slime", 1, {RAMP_SLIME, RAMP_SLIME, RAMP_SLIME}},
+    {"dye", 2, {RAMP_WATER, RAMP_LAVA, RAMP_LAVA}},
+    {"cmy", 3, {RAMP_CYAN, RAMP_MAGENTA, RAMP_YELLOW}},
 };
 
 #define MODE_COUNT ((int)(sizeof(s_modes) / sizeof(s_modes[0])))
@@ -191,12 +206,13 @@ static void mode_ramps(uint8_t out[DYE_COUNT][RAMP_STOPS][3])
         return;
     }
 
-    // A mode with one ramp gets one hue. A mode with two ramps gets the
-    // opposite hue for its second dye, so the two dyes contrast.
-    const float h0 = s_hue_base;
-    const float h1 = (mode->ramp[0] == mode->ramp[1]) ? h0 : fmodf(h0 + 180.0f, 360.0f);
-    hue_ramp(h0, out[0]);
-    hue_ramp(h1, out[1]);
+    // The dyes of a mode take hues spaced evenly round the circle, so they
+    // contrast. Ramps past the mode's dye count repeat the first.
+    for (int dye = 0; dye < DYE_COUNT; dye++) {
+        const int k = (dye < mode->dyes) ? dye : 0;
+        const float hue = s_hue_base + 360.0f * (float)k / (float)mode->dyes;
+        hue_ramp(fmodf(hue, 360.0f), out[dye]);
+    }
 }
 
 static void speed_color(const uint8_t stops[RAMP_STOPS][3], float t, int *r, int *g, int *b)
@@ -265,6 +281,11 @@ const char *render_next_color_mode(void)
     s_hue_seed_request = 0;
     s_mode_request = next;
     return s_modes[next].name;
+}
+
+int render_dye_count(void)
+{
+    return s_modes[s_mode_request].dyes;
 }
 
 void render_random_hues(uint32_t seed)
