@@ -30,8 +30,10 @@
 // The renderer never holds a whole frame. It draws one horizontal band at a
 // time into internal SRAM and DMAs it out while drawing the next one, which
 // keeps the framebuffer off PSRAM entirely.
+// The last band is shorter when BAND_ROWS does not divide LCD_V_RES. Keep
+// BAND_ROWS even, because the CO5300 needs even window starts and heights.
 #define BAND_ROWS 28
-#define BAND_COUNT (LCD_V_RES / BAND_ROWS)
+#define BAND_COUNT ((LCD_V_RES + BAND_ROWS - 1) / BAND_ROWS)
 
 #define DISPLAY_BRIGHTNESS 230  // 0..255, written to panel register 0x51
 

@@ -146,7 +146,11 @@ uint16_t *display_acquire_band(void)
 esp_err_t display_flush_band(int band_index, const uint16_t *buffer)
 {
     const int y0 = band_index * BAND_ROWS;
-    return esp_lcd_panel_draw_bitmap(s_panel, 0, y0, LCD_H_RES, y0 + BAND_ROWS, buffer);
+    int y1 = y0 + BAND_ROWS;
+    if (y1 > LCD_V_RES) {
+        y1 = LCD_V_RES;
+    }
+    return esp_lcd_panel_draw_bitmap(s_panel, 0, y0, LCD_H_RES, y1, buffer);
 }
 
 esp_err_t display_set_brightness(uint8_t level)

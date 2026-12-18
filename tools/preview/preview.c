@@ -33,8 +33,12 @@ uint16_t *display_acquire_band(void)
 
 int display_flush_band(int band_index, const uint16_t *buffer)
 {
-    memcpy(&s_frame[band_index * BAND_ROWS * LCD_H_RES], buffer,
-           BAND_PIXELS * sizeof(uint16_t));
+    const int y0 = band_index * BAND_ROWS;
+    int rows = BAND_ROWS;
+    if (y0 + rows > LCD_V_RES) {
+        rows = LCD_V_RES - y0;
+    }
+    memcpy(&s_frame[y0 * LCD_H_RES], buffer, (size_t)rows * LCD_H_RES * sizeof(uint16_t));
     return 0;
 }
 
