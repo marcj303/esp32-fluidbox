@@ -137,12 +137,19 @@ static void sim_task(void *arg)
 
         if (now - last_button_us >= BUTTON_PERIOD_MS * 1000) {
             last_button_us = now;
+            // A press on a dark screen only wakes it.
             if (button_take_short_press(BUTTON_PWR)) {
                 last_active_us = now;
-                // A press on a dark screen only wakes it.
                 if (s_screen_on) {
                     ESP_LOGI(TAG, "PWR pressed, resetting fluid");
                     sim_reset();
+                }
+            }
+            if (button_take_short_press(BUTTON_BOOT)) {
+                last_active_us = now;
+                if (s_screen_on) {
+                    sim_dye_split();
+                    ESP_LOGI(TAG, "BOOT pressed, colour mode %s", render_next_color_mode());
                 }
             }
         }
