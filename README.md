@@ -2,7 +2,7 @@
 
 <img src="assets/hero.gif" alt="FluidBox hero">
 
-A 3D particle fluid living inside the case of a [Waveshare ESP32-S3-Touch-AMOLED-1.8](https://www.waveshare.com/esp32-s3-touch-amoled-1.8.htm). The screen is the front wall of a glass box, and the depth you see receding into the display is the real thickness of the enclosure.
+A 3D particle fluid living inside the case of a [Waveshare ESP32-S3-Touch-AMOLED-1.8](https://www.waveshare.com/esp32-s3-touch-amoled-1.8.htm) or [ESP32-S3-Touch-AMOLED-2.06](https://www.waveshare.com/esp32-s3-touch-amoled-2.06.htm). The screen is the front wall of a glass box, and the depth you see receding into the display is the real thickness of the enclosure.
 
 Measured on hardware: **900 particles, ~100 fps display, ~38 simulation steps/s.**
 
@@ -16,6 +16,8 @@ This repo contains:
 - **IMU integration** so gravity, shake, and rotation all affect the fluid
 
 Press the case's **PWR** button briefly to reset the simulation. Holding PWR still powers the device off as usual.
+
+On the AMOLED-2.06 the screen turns off after a minute without motion, so a still pool does not burn into the AMOLED. Pick the board up or press PWR to wake it. On battery, the board powers off after five more minutes with the screen dark.
 
 ## How it works
 
@@ -32,6 +34,8 @@ For geometry, solver internals, performance numbers, and every tunable constant,
 cd fluidbox
 idf.py -p /dev/cu.usbmodem101 flash monitor
 ```
+
+The build targets the AMOLED-2.06. For the AMOLED-1.8, select it under **FluidBox** in `idf.py menuconfig` and set the flash size to 16 MB.
 
 ## Layout
 

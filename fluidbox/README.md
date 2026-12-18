@@ -1,6 +1,7 @@
 # FluidBox
 
-A 3D particle fluid living inside the case of a Waveshare ESP32-S3-Touch-AMOLED-1.8.
+A 3D particle fluid living inside the case of a Waveshare ESP32-S3-Touch-AMOLED-1.8
+or ESP32-S3-Touch-AMOLED-2.06.
 Tilt the board and the liquid pours; shake it and it sprays and flashes orange.
 The screen is the front wall of a glass box, and the depth you see receding into
 the display is the real thickness of the enclosure.
@@ -18,6 +19,14 @@ idf.py -p /dev/cu.usbmodem101 flash monitor
 ```
 
 Press `Ctrl-]` to leave the monitor.
+
+### Choosing the board
+
+`sdkconfig.defaults` builds for the AMOLED-2.06 with 32 MB of flash. For the
+AMOLED-1.8, run `idf.py menuconfig`, select it under **FluidBox → Target
+board**, and set the flash size to 16 MB. The two boards differ in panel size,
+panel reset and offset, and the PWR button input. `config.h`, `display.c`,
+`sim.c` and `button.c` hold the per-board values.
 
 ### First-time setup
 
@@ -49,8 +58,9 @@ Type-C port. No USB-to-serial adapter, no driver on macOS, and no button
 presses: `esptool` pulses the USB control lines to reset the chip into its
 bootloader, writes flash, and resets again.
 
-The board enumerates as `/dev/cu.usbmodem101`. If you have several boards, run
-`ls /dev/cu.*` before and after plugging one in.
+The board enumerates as `/dev/cu.usbmodem101` on macOS and `/dev/ttyACM0` on
+Linux. If you have several boards, run `ls /dev/cu.*` before and after plugging
+one in.
 
 **If flashing ever fails**, the app has almost certainly crashed in a way that
 takes the USB peripheral down with it. Hold **BOOT**, plug the cable in, release.
@@ -72,6 +82,10 @@ touch, and the V2 (shipping since May 2026) with a CO5300 and CST820. They diffe
 in the touch controller's I2C address and a 16-pixel horizontal panel offset.
 `display_init()` probes for the CST820 at address 0x15 and applies the offset if
 it answers, so one binary runs on both. The detected revision is printed at boot.
+
+The AMOLED-2.06 is a separate build. Its 410 x 502 panel has its reset on GPIO8
+and a fixed 22-column offset. 502 rows do not divide into 28-row bands, so the
+last band is 26 rows. The QMI8658 axes map the same way as on the 1.8.
 
 ---
 
@@ -484,17 +498,35 @@ calmer surface, raise it for snappier motion.
 
 ### The PWR button
 
-A short press re-seeds the fluid. It is read from pin 4 of the TCA9554 IO
-expander over I2C, debounced, and only fires on release if the press was shorter
-than 1.5 s.
+A short press re-seeds the fluid. It is debounced, and only fires on release if
+the press was shorter than 1.5 s.
 
-Holding PWR for six seconds is wired directly into the AXP2101 power chip and
-cuts power in hardware — no firmware involved, and deliberately left alone. The
+On the AMOLED-1.8 it is read from pin 4 of the TCA9554 IO expander over I2C. The
 init code only ever changes the direction bit of pin 4; the other pins on that
 expander hold the display and SD card resets, so their state is read and
-preserved.
+preserved. On the AMOLED-2.06 it is read on GPIO10, which carries an inverted
+copy of the AXP2101 power key line.
+
+Holding PWR is wired directly into the AXP2101 power chip and cuts power in
+hardware, with no firmware involved. The hold takes six seconds on the 1.8. On
+the 2.06 the firmware sets it to four seconds, the shortest the AXP2101 allows.
 
 BOOT is untouched, so it keeps its recovery role.
+
+### Idle blank and power-off
+
+A board left still shows a settled pool, which is a static image, and a static
+image burns into an AMOLED. On the AMOLED-2.06, after `IDLE_BLANK_MS` (one
+minute) without motion or a PWR press, the panel turns off and sleeps. Motion
+means accelerometer shake above `IDLE_SHAKE_MPS2`, so picking the board up wakes
+it and a board on a table stays dark. A PWR press also wakes it, without
+re-seeding the fluid. The simulation keeps running while the screen is dark.
+
+On battery, once the screen has been dark for `AUTO_OFF_MS` (five minutes), the
+firmware switches the board off through the AXP2101. A PWR press starts it
+again. On USB power it stays on.
+
+The AMOLED-1.8 build keeps the panel on, as before.
 
 ---
 
@@ -538,12 +570,15 @@ Everything adjustable is in [`main/config.h`](main/config.h).
 | Rounder or squarer corners | `BOX_CORNER_MM`; `BOX_BACK_FILLET_MM` for the curve into the back panel |
 | Dimmer screen | `DISPLAY_BRIGHTNESS`, 0-255 |
 | Disable swirl | `ROTATION_GAIN` to 0 |
+| Screen dark sooner or later | `IDLE_BLANK_MS`; `AUTO_OFF_MS` for the battery power-off |
+| Wake on a lighter or only a harder pick-up | `IDLE_SHAKE_MPS2` down or up |
 
 ### Where the memory goes
 
 Internal SRAM is the binding constraint, not flash. Roughly 150 bytes per
 particle across the position, velocity, density and snapshot arrays, plus 41 KB
-of band buffers. The static DRAM segment has its own ceiling separate from the
+of band buffers (46 KB on the AMOLED-2.06, which leaves about 2 KB of static
+DRAM). The static DRAM segment has its own ceiling separate from the
 heap, which is why 1200 particles failed to link while 120 KB of heap was still
 free.
 
@@ -559,7 +594,9 @@ free.
 | `main/render.c` | Projection, colour tables, particle rasteriser |
 | `main/sim.c` | The fluid solver |
 | `main/imu.c` | QMI8658, gravity/shake separation |
-| `main/button.c` | PWR via the IO expander |
+| `main/button.c` | PWR via the IO expander (1.8) or GPIO10 (2.06) |
+| `main/pmu.c` | AXP2101 PWR hold time and battery power-off (2.06) |
+| `main/Kconfig.projbuild` | The board choice in menuconfig |
 
 The simulation runs pinned to core 1 and the renderer to core 0, so they
 genuinely run at once. They meet only at a mutex around a published particle
