@@ -46,6 +46,8 @@ static DMA_ATTR uint16_t s_band_buf[2][BAND_PIXELS];
 static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_panel_io_handle_t s_io;
 static SemaphoreHandle_t s_buffers_free;
+// Counts acquisitions. The low bit selects the next buffer.
+static unsigned s_next_buf;
 
 // Same power-on sequence Waveshare uses: pixel format RGB565, brightness and
 // HBM registers open, full-window address set, sleep out, display on.
@@ -158,8 +160,7 @@ uint16_t *display_acquire_band(void)
     // buffer to two transfers still in flight.
     xSemaphoreTake(s_buffers_free, portMAX_DELAY);
 
-    static unsigned next;
-    return s_band_buf[next++ & 1];
+    return s_band_buf[s_next_buf++ & 1];
 }
 
 esp_err_t display_flush_band(int band_index, const uint16_t *buffer)
@@ -169,7 +170,14 @@ esp_err_t display_flush_band(int band_index, const uint16_t *buffer)
     if (y1 > LCD_V_RES) {
         y1 = LCD_V_RES;
     }
-    return esp_lcd_panel_draw_bitmap(s_panel, 0, y0, LCD_H_RES, y1, buffer);
+    const esp_err_t ret = esp_lcd_panel_draw_bitmap(s_panel, 0, y0, LCD_H_RES, y1, buffer);
+    if (ret != ESP_OK) {
+        // A failed draw queues no transfer, so on_trans_done never frees this
+        // slot. The buffer is idle, so the next acquire hands it out again.
+        s_next_buf--;
+        xSemaphoreGive(s_buffers_free);
+    }
+    return ret;
 }
 
 esp_err_t display_set_brightness(uint8_t level)
