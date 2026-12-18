@@ -6,6 +6,7 @@ idf_component_register(
         "sim.c"
         "imu.c"
         "button.c"
+        "pmu.c"
     INCLUDE_DIRS "."
 )
 

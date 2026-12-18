@@ -18,6 +18,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "imu.h"
+#include "pmu.h"
 #include "render.h"
 #include "sim.h"
 
@@ -31,6 +32,7 @@
 #define BUTTON_PERIOD_MS 25
 #define STATS_PERIOD_MS 2000
 #define SCREEN_OFF_POLL_MS 50
+#define LOG_FLUSH_MS 100
 
 static const char *TAG = "fluidbox";
 
@@ -114,6 +116,7 @@ static void sim_task(void *arg)
     int64_t last_button_us = last_us;
     int64_t last_active_us = last_us;
     int64_t screen_off_us = 0;
+    int64_t power_check_us = 0;
 
     for (;;) {
         const int64_t now = esp_timer_get_time();
@@ -154,9 +157,22 @@ static void sim_task(void *arg)
                 ESP_LOGI(TAG, "idle, screen off");
                 s_screen_on = false;
                 screen_off_us = now;
+                power_check_us = now;
             } else if (!s_screen_on && last_active_us > screen_off_us) {
                 ESP_LOGI(TAG, "activity, screen on");
                 s_screen_on = true;
+            } else if (!s_screen_on && AUTO_OFF_MS > 0 &&
+                       now - power_check_us >= (int64_t)AUTO_OFF_MS * 1000) {
+                // On USB, check again after another AUTO_OFF_MS.
+                power_check_us = now;
+                if (!pmu_vbus_present()) {
+                    ESP_LOGI(TAG, "dark on battery, powering off");
+                    vTaskDelay(pdMS_TO_TICKS(LOG_FLUSH_MS));
+                    const esp_err_t ret = pmu_power_off();
+                    if (ret != ESP_OK) {
+                        ESP_LOGE(TAG, "power off failed: %s", esp_err_to_name(ret));
+                    }
+                }
             }
         }
 
@@ -230,6 +246,11 @@ void app_main(void)
     if (button_init(s_i2c_bus) != ESP_OK) {
         ESP_LOGW(TAG, "continuing without the reset button");
     }
+#if CONFIG_FLUIDBOX_BOARD_AMOLED_206
+    if (pmu_init(s_i2c_bus) != ESP_OK) {
+        ESP_LOGW(TAG, "continuing without auto power-off");
+    }
+#endif
 
     sim_init();
     render_init();

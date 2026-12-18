@@ -259,10 +259,15 @@
 // A board left still shows a settled pool, a static image that burns into the
 // AMOLED. After this long without motion or a PWR press, the panel sleeps.
 // Motion or PWR wakes it. 0 keeps the panel on.
+//
+// On battery, the board switches itself off after the screen has been dark for
+// AUTO_OFF_MS. 0 keeps it on.
 #if CONFIG_FLUIDBOX_BOARD_AMOLED_206
 #define IDLE_BLANK_MS (60 * 1000)
+#define AUTO_OFF_MS (5 * 60 * 1000)
 #else
 #define IDLE_BLANK_MS 0
+#define AUTO_OFF_MS 0
 #endif
 
 // Shake, in m/s^2, that counts as motion. Shake is the accelerometer minus its
