@@ -103,6 +103,11 @@ static sim_stats_t s_stats;
 
 static uint32_t s_rng = 0x2545F491u;
 
+// Histogram bins along x for sim_dye_split().
+#define DYE_SPLIT_BINS 64
+// The band count of the last split. sim_reset() splits into it again.
+static int s_dye_bands = 2;
+
 static inline float rand_unit(void)
 {
     s_rng ^= s_rng << 13;
@@ -172,24 +177,42 @@ void sim_reset(void)
             s_p->old[i][a] = s_p->pos[i][a];
         }
     }
-    sim_dye_split();
+    sim_dye_split(s_dye_bands);
 
     ESP_LOGI(TAG, "seeded %d particles (%dx%d per layer, %d layers)",
              s_count, nx, nz, (s_count + per_layer - 1) / per_layer);
 }
 
-void sim_dye_split(void)
+static inline int dye_bin(float x)
 {
-    // The split follows the fluid, not the box centre. A pool against one wall
-    // still gets both colours.
-    float sum_x = 0.0f;
-    for (int i = 0; i < s_count; i++) {
-        sum_x += s_p->pos[i][0];
+    const int bin = (int)(x * ((float)DYE_SPLIT_BINS / BOX_W));
+    return bin < 0 ? 0 : (bin >= DYE_SPLIT_BINS ? DYE_SPLIT_BINS - 1 : bin);
+}
+
+void sim_dye_split(int bands)
+{
+    if (bands < 1) {
+        bands = 1;
     }
-    const float split_x = sum_x / (float)s_count;
+    s_dye_bands = bands;
+
+    // Band edges sit at equal particle counts along x, so the split follows
+    // the fluid, not the box. A pool against one wall still gets every colour.
+    int count[DYE_SPLIT_BINS] = {0};
+    for (int i = 0; i < s_count; i++) {
+        count[dye_bin(s_p->pos[i][0])]++;
+    }
+
+    // Each bin takes the band of the particle count at its middle.
+    uint8_t band_of_bin[DYE_SPLIT_BINS];
+    int below = 0;
+    for (int b = 0; b < DYE_SPLIT_BINS; b++) {
+        band_of_bin[b] = (uint8_t)((below + count[b] / 2) * bands / s_count);
+        below += count[b];
+    }
 
     for (int i = 0; i < s_count; i++) {
-        s_p->dye[i] = (s_p->pos[i][0] >= split_x) ? 1 : 0;
+        s_p->dye[i] = band_of_bin[dye_bin(s_p->pos[i][0])];
     }
 }
 

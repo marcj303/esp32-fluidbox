@@ -8,7 +8,7 @@
 typedef struct {
     float x, y, z;
     uint16_t speed;  // px/s, clamped to UINT16_MAX, used to pick a colour
-    uint8_t dye;     // 0 or 1: which of the two dye colours
+    uint8_t dye;     // which dye colour, from sim_dye_split()
 } sim_particle_view_t;
 
 // Three arrays of PARTICLE_MAX views live in internal DRAM.
@@ -53,9 +53,10 @@ void sim_init(void);
 // Re-seeds the fluid as a settled block at the bottom of the box.
 void sim_reset(void);
 
-// Tags particles left of the fluid's mean x with dye 0 and the rest with dye 1.
+// Tags particles with dye 0 to bands - 1 in vertical bands, left to right. The
+// band edges sit at equal particle counts. sim_reset() reuses the band count.
 // Call only from the task that calls sim_step().
-void sim_dye_split(void);
+void sim_dye_split(int bands);
 
 // Advances the fluid by dt_real seconds of wall-clock time.
 void sim_step(float dt_real, const sim_forces_t *forces);

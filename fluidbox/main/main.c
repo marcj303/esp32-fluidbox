@@ -155,7 +155,7 @@ static void sim_task(void *arg)
             if (button_take_short_press(BUTTON_BOOT)) {
                 last_active_us = now;
                 if (s_screen_on) {
-                    sim_dye_split();
+                    sim_dye_split(2);
                     ESP_LOGI(TAG, "BOOT pressed, colour mode %s", render_next_color_mode());
                 }
             }
