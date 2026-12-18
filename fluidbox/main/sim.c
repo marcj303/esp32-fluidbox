@@ -557,6 +557,28 @@ static void relax_positions(float dt)
     s_stats.clamped = clamped;
 }
 
+// Bounces and drags particle i off a surface. The unit normal n points out of
+// the fluid, into the surface.
+static inline void wall_response(int i, float nx, float ny, float nz)
+{
+    const float vn = s_p->vel[i][0] * nx + s_p->vel[i][1] * ny + s_p->vel[i][2] * nz;
+    if (vn > 0.0f) {
+        const float k = (1.0f + WALL_RESTITUTION) * vn;
+        s_p->vel[i][0] -= k * nx;
+        s_p->vel[i][1] -= k * ny;
+        s_p->vel[i][2] -= k * nz;
+    }
+
+    // Damp the whole velocity, then put the normal component back, so drag
+    // acts only along the surface and never fights the restitution above.
+    const float keep =
+        s_p->vel[i][0] * nx + s_p->vel[i][1] * ny + s_p->vel[i][2] * nz;
+    const float restore = keep * (1.0f - WALL_FRICTION);
+    s_p->vel[i][0] = s_p->vel[i][0] * WALL_FRICTION + restore * nx;
+    s_p->vel[i][1] = s_p->vel[i][1] * WALL_FRICTION + restore * ny;
+    s_p->vel[i][2] = s_p->vel[i][2] * WALL_FRICTION + restore * nz;
+}
+
 // The interior of the case: a rounded rectangle in x and y, extruded through
 // the depth of the box, and curved into the glass at the front and the back
 // panel at the back. Every wall, edge and corner is one continuous surface.
@@ -662,25 +684,7 @@ static void resolve_walls(void)
 
         // The surface normal in three dimensions: the in-plane direction scaled
         // by how much of the offset was radial, plus the depth part.
-        const float nx = ux * nr;
-        const float ny = uy * nr;
-
-        const float vn = s_p->vel[i][0] * nx + s_p->vel[i][1] * ny + s_p->vel[i][2] * nz;
-        if (vn > 0.0f) {
-            const float k = (1.0f + WALL_RESTITUTION) * vn;
-            s_p->vel[i][0] -= k * nx;
-            s_p->vel[i][1] -= k * ny;
-            s_p->vel[i][2] -= k * nz;
-        }
-
-        // Damp the whole velocity, then put the normal component back, so drag
-        // acts only along the surface and never fights the restitution above.
-        const float keep =
-            s_p->vel[i][0] * nx + s_p->vel[i][1] * ny + s_p->vel[i][2] * nz;
-        const float restore = keep * (1.0f - WALL_FRICTION);
-        s_p->vel[i][0] = s_p->vel[i][0] * WALL_FRICTION + restore * nx;
-        s_p->vel[i][1] = s_p->vel[i][1] * WALL_FRICTION + restore * ny;
-        s_p->vel[i][2] = s_p->vel[i][2] * WALL_FRICTION + restore * nz;
+        wall_response(i, ux * nr, uy * nr, nz);
     }
 }
 
