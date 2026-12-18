@@ -7,6 +7,7 @@ idf_component_register(
         "imu.c"
         "button.c"
         "pmu.c"
+        "touch.c"
     INCLUDE_DIRS "."
 )
 
