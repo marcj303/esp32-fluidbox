@@ -80,6 +80,19 @@
 // wall between them disappears.
 #define BOX_FRONT_FILLET (BOX_BACK_FILLET * 0.25f)
 
+// A bubble letter E stands on the back panel. It is not drawn: the fluid shows
+// it by flowing around it. Each stroke is a tube of radius RELIEF_TUBE_R, sunk
+// into the back panel so that it stands RELIEF_TUBE_H tall. RELIEF_TUBE_H must
+// not exceed RELIEF_TUBE_R. The letter outline is RELIEF_E_W of the box width
+// and RELIEF_E_H of its height, centred. Lying flat, the fluid is a sheet about
+// 21 px thick, so a tube taller than that shows through it at rest. Set
+// RELIEF_ENABLE to 0 to remove the letter.
+#define RELIEF_ENABLE 1
+#define RELIEF_TUBE_R 35.0f
+#define RELIEF_TUBE_H 28.0f
+#define RELIEF_E_W 0.45f
+#define RELIEF_E_H 0.60f
+
 // The simulation runs in slow motion. Real water in a 3 cm box sloshes far too
 // fast to see; scaling time down turns it into the syrupy, readable motion
 // that reads as "liquid" on a small screen. All physical constants stay real,

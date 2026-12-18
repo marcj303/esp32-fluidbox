@@ -688,6 +688,91 @@ static void resolve_walls(void)
     }
 }
 
+#if RELIEF_ENABLE
+// Letter outline on the back panel, in screen px.
+#define E_OUT_LEFT (0.5f * BOX_W * (1.0f - RELIEF_E_W))
+#define E_OUT_RIGHT (0.5f * BOX_W * (1.0f + RELIEF_E_W))
+#define E_OUT_TOP (0.5f * BOX_H * (1.0f - RELIEF_E_H))
+#define E_OUT_BOTTOM (0.5f * BOX_H * (1.0f + RELIEF_E_H))
+
+// Tube axes sit one radius inside the outline. The middle arm is shorter.
+#define E_LEFT (E_OUT_LEFT + RELIEF_TUBE_R)
+#define E_RIGHT (E_OUT_RIGHT - RELIEF_TUBE_R)
+#define E_MID_RIGHT (E_LEFT + 0.75f * (E_RIGHT - E_LEFT))
+#define E_TOP (E_OUT_TOP + RELIEF_TUBE_R)
+#define E_MID (0.5f * BOX_H)
+#define E_BOTTOM (E_OUT_BOTTOM - RELIEF_TUBE_R)
+
+#define E_SEG(x0, y0, x1, y1) \
+    {(x0), (y0), (x1) - (x0), (y1) - (y0), \
+     1.0f / (((x1) - (x0)) * ((x1) - (x0)) + ((y1) - (y0)) * ((y1) - (y0)))}
+
+// Each tube axis: start x, start y, direction x, direction y, 1/length^2.
+static const float s_relief_seg[][5] = {
+    E_SEG(E_LEFT, E_TOP, E_LEFT, E_BOTTOM),
+    E_SEG(E_LEFT, E_TOP, E_RIGHT, E_TOP),
+    E_SEG(E_LEFT, E_MID, E_MID_RIGHT, E_MID),
+    E_SEG(E_LEFT, E_BOTTOM, E_RIGHT, E_BOTTOM),
+};
+
+_Static_assert(RELIEF_TUBE_H <= RELIEF_TUBE_R, "a relief tube cannot stand taller than its radius");
+
+// Pushes particles out of the tubes of the letter. Each axis lies
+// RELIEF_TUBE_R - RELIEF_TUBE_H behind the back limit, so a tube stands
+// RELIEF_TUBE_H in front of it. The tubes are resolved in turn, which also
+// settles the joints.
+static void resolve_relief(void)
+{
+    const float r = RELIEF_TUBE_R;
+    const float axis_z = BOX_D - WALL_MARGIN + (RELIEF_TUBE_R - RELIEF_TUBE_H);
+    const int seg_count = (int)(sizeof(s_relief_seg) / sizeof(s_relief_seg[0]));
+
+    for (int i = 0; i < s_count; i++) {
+        const float x = s_p->pos[i][0];
+        const float y = s_p->pos[i][1];
+        const float z = s_p->pos[i][2];
+        if (z < axis_z - r || x < E_OUT_LEFT || x > E_OUT_RIGHT || y < E_OUT_TOP ||
+            y > E_OUT_BOTTOM) {
+            continue;
+        }
+
+        for (int s = 0; s < seg_count; s++) {
+            const float *seg = s_relief_seg[s];
+            const float px = s_p->pos[i][0] - seg[0];
+            const float py = s_p->pos[i][1] - seg[1];
+            float t = (px * seg[2] + py * seg[3]) * seg[4];
+            t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+
+            // From the closest point on the axis to the particle.
+            float ux = px - t * seg[2];
+            float uy = py - t * seg[3];
+            float uz = s_p->pos[i][2] - axis_z;
+            const float d2 = ux * ux + uy * uy + uz * uz;
+            if (d2 >= r * r) {
+                continue;
+            }
+
+            if (d2 > 1e-6f) {
+                const float inv = 1.0f / sqrtf(d2);
+                ux *= inv;
+                uy *= inv;
+                uz *= inv;
+            } else {
+                // On the axis, the way out is towards the glass.
+                ux = 0.0f;
+                uy = 0.0f;
+                uz = -1.0f;
+            }
+
+            s_p->pos[i][0] = seg[0] + t * seg[2] + ux * r;
+            s_p->pos[i][1] = seg[1] + t * seg[3] + uy * r;
+            s_p->pos[i][2] = axis_z + uz * r;
+            wall_response(i, -ux, -uy, -uz);
+        }
+    }
+}
+#endif
+
 // Gravity plus the pseudo-forces that appear because the box itself is an
 // accelerating, rotating reference frame: centrifugal, Euler (angular
 // acceleration) and Coriolis (motion inside a spinning frame).
@@ -794,6 +879,9 @@ static void substep(float dt, const sim_forces_t *f)
     }
 
     resolve_walls();
+#if RELIEF_ENABLE
+    resolve_relief();
+#endif
 }
 
 static void publish(void)
