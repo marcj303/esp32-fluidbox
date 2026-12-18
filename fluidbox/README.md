@@ -129,10 +129,11 @@ matrix rather than dedicated IOMUX pins.
 ### Colour without arithmetic
 
 Per-pixel float maths would be hopeless at this rate, so every colour a particle
-can be is computed once at startup into a table of `DEPTH_LEVELS x SPEED_LEVELS`
-entries (16 x 64). Speed picks a position along a deep blue -> bright blue ->
-pale blue -> white ramp; depth multiplies the whole thing down towards
-`DEPTH_DIM_MIN`. Drawing a particle is then one table lookup.
+can be is computed once into a table of `DEPTH_LEVELS x SPEED_LEVELS` entries
+(16 x 64) for each of the two dyes. Speed picks a position along a ramp, such as
+deep blue -> bright blue -> pale blue -> white for water. Depth multiplies the
+whole thing down towards `DEPTH_DIM_MIN`. Drawing a particle is then one table
+lookup.
 
 White sits at the very top of the ramp only, so it reads as spray thrown off a
 hard shake rather than as ordinary movement. Two things keep it rare:
@@ -146,6 +147,24 @@ A second table holds the same colours lifted towards white by `HIGHLIGHT_LIFT`.
 The values are stored byte-swapped, because the panel wants RGB565 in the
 opposite byte order from how the CPU keeps a `uint16_t`. Doing that once in the
 table beats doing it per pixel.
+
+### Colour modes and dye
+
+A short BOOT press selects the next colour mode: water, lava, slime, dye, then
+water again. Each mode names one ramp for each dye. The first three use the
+same ramp for both dyes, so they look like one liquid. The dye mode draws dye 0
+as water and dye 1 as lava.
+
+Every particle carries a dye tag, 0 or 1, which moves with it when the solver
+reorders the particle arrays. A BOOT press, a PWR reset and a hard shake (see
+[The hard shake](#the-hard-shake)) each split the fluid at its mean x:
+particles on the left get dye 0 and the rest get dye 1. The split follows the
+fluid rather than the box centre, so a pool tilted against one wall still gets
+both colours. Shaking then marbles the two colours together.
+
+The render task rebuilds the tables at the start of the first frame after a
+mode change. The ramps live in `s_ramps` and the modes in `s_modes`, both in
+`render.c`.
 
 ### Selling the third dimension
 
@@ -257,6 +276,7 @@ instead of sitting under permanent tension.
 ```
 tools/preview/build.sh        # empty box
 tools/preview/build.sh 780    # with a placeholder block of fluid
+tools/preview/build.sh 780 3  # the same, three BOOT presses on: the dye mode
 ```
 
 Geometry changes are far quicker to judge this way than by flashing, and because
@@ -496,10 +516,11 @@ Raising the step rate would buy both at once, but at a fixed particle count the
 solver is already saturated, so this is a genuine trade. Lower `TIME_SCALE` for a
 calmer surface, raise it for snappier motion.
 
-### The PWR button
+### The PWR and BOOT buttons
 
-A short press re-seeds the fluid. It is debounced, and only fires on release if
-the press was shorter than 1.5 s.
+A short PWR press re-seeds the fluid. A short BOOT press selects the next colour
+mode. Both are debounced, and only fire on release if the press was shorter
+than 1.5 s.
 
 On the AMOLED-1.8 it is read from pin 4 of the TCA9554 IO expander over I2C. The
 init code only ever changes the direction bit of pin 4; the other pins on that
@@ -511,16 +532,31 @@ Holding PWR is wired directly into the AXP2101 power chip and cuts power in
 hardware, with no firmware involved. The hold takes six seconds on the 1.8. On
 the 2.06 the firmware sets it to four seconds, the shortest the AXP2101 allows.
 
-BOOT is untouched, so it keeps its recovery role.
+BOOT is read on GPIO0 on both boards, as an input with the internal pull-up.
+GPIO0 is a strapping pin, but the chip samples it only at reset, so holding BOOT
+while connecting USB still enters download mode. The firmware never drives it.
+
+### The hard shake
+
+A hard shake re-splits the dye into left and right halves. It fires when
+`HARD_SHAKE_COUNT` IMU samples (3) exceed `HARD_SHAKE_MPS2` (20 m/s^2, about 2 g)
+of shake within `HARD_SHAKE_WINDOW_MS` (1 s). Further shakes are then ignored for
+`HARD_SHAKE_LOCKOUT_MS` (2 s), so one shake fires once.
+
+Normal play is a shake too, so the threshold has to sit above it. The stats log
+prints the peak shake of each 2 s period. Play normally, read `shake peak`, and
+keep `HARD_SHAKE_MPS2` above it. The IMU is read once per simulation step, about
+38 times a second, so a single sharp jolt can fall between two reads. A sustained
+shake is still caught.
 
 ### Idle blank and power-off
 
 A board left still shows a settled pool, which is a static image, and a static
 image burns into an AMOLED. On the AMOLED-2.06, after `IDLE_BLANK_MS` (one
-minute) without motion or a PWR press, the panel turns off and sleeps. Motion
+minute) without motion or a button press, the panel turns off and sleeps. Motion
 means accelerometer shake above `IDLE_SHAKE_MPS2`, so picking the board up wakes
-it and a board on a table stays dark. A PWR press also wakes it, without
-re-seeding the fluid. The simulation keeps running while the screen is dark.
+it and a board on a table stays dark. A PWR or BOOT press also wakes it, and
+does nothing else. The simulation keeps running while the screen is dark.
 
 On battery, once the screen has been dark for `AUTO_OFF_MS` (five minutes), the
 firmware switches the board off through the AXP2101. A PWR press starts it
@@ -537,6 +573,9 @@ The AMOLED-1.8 build keeps the panel on, as before.
 rho 1.17/1.17 | speed avg 66 max 181 | accel 1.10 0.12 -9.87 | sram 149459
 ```
 
+This sample predates the `shake peak` field, which the current build prints
+between `accel` and `sram`.
+
 | Field | Healthy | Meaning |
 |---|---|---|
 | `fps` | ~90 at rest | Display refresh; capped by QSPI bandwidth |
@@ -546,6 +585,7 @@ rho 1.17/1.17 | speed avg 66 max 181 | accel 1.10 0.12 -9.87 | sram 149459
 | `speed avg` | ~67 at rest, steady | Fluctuating when idle means jitter; lower `TIME_SCALE` |
 | `speed max` | ~160 at rest | Occasional spikes are the corner pops noted above |
 | `accel` | ~9.8 total | Raw IMU, for checking the axis mapping |
+| `shake peak` | Below `HARD_SHAKE_MPS2` in normal play | Largest shake in m/s^2 during the period |
 | `sram` | ~149 KB | Internal heap |
 
 ---
@@ -556,7 +596,7 @@ Everything adjustable is in [`main/config.h`](main/config.h).
 
 | Want | Change |
 |---|---|
-| More particles | `PARTICLE_COUNT`. Above `PARTICLE_MAX` (1000) the static arrays overflow internal DRAM at link time |
+| More particles | `PARTICLE_COUNT`. `PARTICLE_MAX` follows it, and each particle takes about 167 bytes of static DRAM, so about 70 more fit before the link fails |
 | Thicker, more syrupy | `VISC_SIGMA` up |
 | Bouncier fluid | `WALL_RESTITUTION` up |
 | Faster, more frantic | `TIME_SCALE` up — watch for simmering |
@@ -572,15 +612,19 @@ Everything adjustable is in [`main/config.h`](main/config.h).
 | Disable swirl | `ROTATION_GAIN` to 0 |
 | Screen dark sooner or later | `IDLE_BLANK_MS`; `AUTO_OFF_MS` for the battery power-off |
 | Wake on a lighter or only a harder pick-up | `IDLE_SHAKE_MPS2` down or up |
+| Different colours, or another mode | `s_ramps` and `s_modes` in `render.c` |
+| Hard shake fires during play, or never | `HARD_SHAKE_MPS2` up or down; `HARD_SHAKE_COUNT` for how long it must last |
 
 ### Where the memory goes
 
-Internal SRAM is the binding constraint, not flash. Roughly 150 bytes per
-particle across the position, velocity, density and snapshot arrays, plus 41 KB
-of band buffers (46 KB on the AMOLED-2.06, which leaves about 2 KB of static
-DRAM). The static DRAM segment has its own ceiling separate from the
-heap, which is why 1200 particles failed to link while 120 KB of heap was still
-free.
+Internal SRAM is the binding constraint, not flash. Roughly 167 bytes per
+particle across the position, velocity, density, dye and snapshot arrays, plus
+41 KB of band buffers (46 KB on the AMOLED-2.06) and 8 KB of colour tables. The
+static DRAM segment has its own ceiling separate from the heap, which is why
+1200 particles failed to link while 120 KB of heap was still free.
+
+`PARTICLE_MAX` equals `PARTICLE_COUNT`, because unused particle slots cost static
+DRAM. On the AMOLED-2.06 that leaves about 12 KB of static DRAM spare.
 
 ---
 
@@ -591,10 +635,10 @@ free.
 | `main/main.c` | Startup, and the two tasks |
 | `main/config.h` | Every tunable constant |
 | `main/display.c` | Panel bring-up, band buffers, DMA |
-| `main/render.c` | Projection, colour tables, particle rasteriser |
-| `main/sim.c` | The fluid solver |
-| `main/imu.c` | QMI8658, gravity/shake separation |
-| `main/button.c` | PWR via the IO expander (1.8) or GPIO10 (2.06) |
+| `main/render.c` | Projection, colour modes and tables, particle rasteriser |
+| `main/sim.c` | The fluid solver and the dye tags |
+| `main/imu.c` | QMI8658, gravity/shake separation, hard-shake detection |
+| `main/button.c` | PWR via the IO expander (1.8) or GPIO10 (2.06), BOOT on GPIO0 |
 | `main/pmu.c` | AXP2101 PWR hold time and battery power-off (2.06) |
 | `main/Kconfig.projbuild` | The board choice in menuconfig |
 
