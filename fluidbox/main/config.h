@@ -142,8 +142,11 @@
 // 1200 overflows the static DRAM segment at link time. COUNT is capped by
 // speed: 1200 particles ran at 23 steps/s while being shaken, 900 holds
 // around 30, and the extra smoothness reads better than the extra density.
-#define PARTICLE_MAX 1000
+//
+// MAX equals COUNT, because the AMOLED-2.06 band buffers leave no static DRAM
+// for unused slots. Raising COUNT needs static DRAM freed elsewhere.
 #define PARTICLE_COUNT 900
+#define PARTICLE_MAX PARTICLE_COUNT
 
 // Distance between neighbouring particles when the fluid is at rest.
 #define REST_SPACING 17.0f
