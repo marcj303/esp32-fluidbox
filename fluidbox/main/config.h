@@ -281,8 +281,8 @@
 // ---------------------------------------------------------------------------
 
 // A board left still shows a settled pool, a static image that burns into the
-// AMOLED. After this long without motion or a PWR press, the panel sleeps.
-// Motion or PWR wakes it. 0 keeps the panel on.
+// AMOLED. After this long without motion, a button press or a touch, the panel
+// sleeps. Any of them wakes it. 0 keeps the panel on.
 //
 // On battery, the board switches itself off after the screen has been dark for
 // AUTO_OFF_MS. 0 keeps it on.

@@ -22,6 +22,7 @@
 #include "pmu.h"
 #include "render.h"
 #include "sim.h"
+#include "touch.h"
 
 #define I2C_PORT I2C_NUM_0
 #define I2C_SDA GPIO_NUM_15
@@ -118,6 +119,7 @@ static void sim_task(void *arg)
     int64_t last_active_us = last_us;
     int64_t screen_off_us = 0;
     int64_t power_check_us = 0;
+    bool was_touching = false;
 
     for (;;) {
         const int64_t now = esp_timer_get_time();
@@ -157,6 +159,21 @@ static void sim_task(void *arg)
                     ESP_LOGI(TAG, "BOOT pressed, colour mode %s", render_next_color_mode());
                 }
             }
+
+            // A touch on a dark screen only wakes it. The poke holds until the
+            // next poll.
+            float touch_x, touch_y;
+            const bool touching = touch_read(&touch_x, &touch_y);
+            if (touching) {
+                last_active_us = now;
+                if (!was_touching) {
+                    ESP_LOGI(TAG, "touch at %.0f,%.0f", (double)touch_x, (double)touch_y);
+                }
+                forces.poke_x = touch_x;
+                forces.poke_y = touch_y;
+            }
+            forces.poke = touching && s_screen_on;
+            was_touching = touching;
         }
 
         // A hard shake on a dark screen only wakes it, through the motion check
@@ -272,6 +289,9 @@ void app_main(void)
         ESP_LOGW(TAG, "continuing without auto power-off");
     }
 #endif
+    if (touch_init(s_i2c_bus) != ESP_OK) {
+        ESP_LOGW(TAG, "continuing without touch");
+    }
 
     sim_init();
     render_init();
