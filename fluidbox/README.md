@@ -274,6 +274,33 @@ to about 84 fps, because the rounded back covers fewer pixels. And measured
 the volume enough that the same 900 particles genuinely reach rest density
 instead of sitting under permanent tension.
 
+### A letter on the back panel
+
+A bubble letter E stands on the back panel. Like the box, it is never drawn.
+The fluid shows it by flowing around it.
+
+Each stroke is a tube of radius `RELIEF_TUBE_R` (35 px) around a segment that
+lies behind the back limit, so the tube stands `RELIEF_TUBE_H` (28 px) tall and
+about 69 px wide at the panel. The spherical caps at the segment ends round off
+the strokes. `resolve_relief()` runs after the walls. It moves a particle out of
+each tube in turn, onto the nearest point of its surface, then applies the same
+restitution and drag as the walls. Taking the tubes in turn also settles the
+joints between the spine and the arms. A bounding-box test skips particles that
+are clear of the letter.
+
+The letter reads best with the board flat, screen up. Gravity then holds the
+fluid against the back panel as a sheet about 21 px thick, and the letter stands
+above it. At rest it shows as an E-shaped gap, and a slosh carries fluid over
+it. Upright, the pool covers only the bottom arm and the foot of the spine.
+Perspective draws the letter smaller and nearer the screen centre, at about 75%
+of its size.
+
+With the letter 35 px tall, flat and still, the step rate fell from about 43 to
+about 42 steps/s, and the rest speed stayed within 5%.
+
+`RELIEF_ENABLE` set to 0 removes the letter. Another letter needs a new segment
+table in `sim.c`. A curved stroke needs several short segments.
+
 ### Previewing without flashing
 
 `tools/preview` compiles the real `render.c` on the host against stub
@@ -649,6 +676,7 @@ Everything adjustable is in [`main/config.h`](main/config.h).
 | Different colours, or another mode | `s_ramps` and `s_modes` in `render.c`; `s_hue_sv` for the random hues |
 | Hard shake fires during play, or never | `HARD_SHAKE_MPS2` up or down; `HARD_SHAKE_COUNT` for how long it must last |
 | Wider or stronger poke | `POKE_RADIUS_PX`; `POKE_GAIN` |
+| Taller, bolder or bigger letter | `RELIEF_TUBE_H`; `RELIEF_TUBE_R` for stroke width; `RELIEF_E_W` and `RELIEF_E_H` for size; `RELIEF_ENABLE` to 0 removes it |
 
 ### Where the memory goes
 
@@ -659,7 +687,8 @@ static DRAM segment has its own ceiling separate from the heap, which is why
 1200 particles failed to link while 120 KB of heap was still free.
 
 `PARTICLE_MAX` equals `PARTICLE_COUNT`, because unused particle slots cost static
-DRAM. On the AMOLED-2.06 that leaves about 12 KB of static DRAM spare.
+DRAM. On the AMOLED-2.06 that leaves about 12 KB of static DRAM spare. The
+letter on the back panel is a const segment table in flash, so it costs no DRAM.
 
 ---
 
