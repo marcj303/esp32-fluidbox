@@ -33,6 +33,8 @@ static bool s_lp_primed;
 static float s_prev_omega[3];
 static float s_raw_accel[3];
 static int64_t s_last_motion_us;
+// Squared, so a sample costs a compare and no square root.
+static float s_peak_shake_sq;
 
 static esp_err_t detect_address(i2c_master_bus_handle_t bus, uint8_t *address)
 {
@@ -109,6 +111,15 @@ int64_t imu_last_motion_us(void)
     return s_last_motion_us;
 }
 
+float imu_take_peak_shake(void)
+{
+    // The simulation task can raise the peak between these two lines. That
+    // sample is then missing from one log line only.
+    const float peak = sqrtf(s_peak_shake_sq);
+    s_peak_shake_sq = 0.0f;
+    return peak;
+}
+
 bool imu_read(float dt, sim_forces_t *out)
 {
     if (!s_ready) {
@@ -180,6 +191,9 @@ bool imu_read(float dt, sim_forces_t *out)
     const float shake_sq = shake_x * shake_x + shake_y * shake_y + shake_z * shake_z;
     if (shake_sq > IDLE_SHAKE_MPS2 * IDLE_SHAKE_MPS2) {
         s_last_motion_us = esp_timer_get_time();
+    }
+    if (shake_sq > s_peak_shake_sq) {
+        s_peak_shake_sq = shake_sq;
     }
 
     out->gravity[0] = dx * g_px - shake_x * shake_px;

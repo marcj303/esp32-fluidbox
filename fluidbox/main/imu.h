@@ -26,3 +26,7 @@ void imu_raw_accel(float out[3]);
 // esp_timer time of the last sample with shake above IDLE_SHAKE_MPS2. 0 until
 // the first such sample.
 int64_t imu_last_motion_us(void);
+
+// Largest shake magnitude in m/s^2 since the previous call, for the stats log.
+// Clears the peak.
+float imu_take_peak_shake(void);

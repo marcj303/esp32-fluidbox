@@ -211,13 +211,14 @@ static void stats_loop(void)
         ESP_LOGI(TAG,
                  "%.1f fps | %.1f steps/s | grid %d dens %d relax %d us | "
                  "rho %.2f/%.2f | speed avg %.0f max %.0f | accel % .2f % .2f % .2f | "
-                 "sram %u",
+                 "shake peak %.1f | sram %u",
                  (double)((float)(frames - last_frames) / elapsed),
                  (double)((float)(steps - last_steps) / elapsed),
                  st.us_grid, st.us_density, st.us_relax,
                  (double)st.mean_density, (double)st.rest_density,
                  (double)st.mean_speed, (double)st.max_speed,
                  (double)accel[0], (double)accel[1], (double)accel[2],
+                 (double)imu_take_peak_shake(),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 
         // Front band against back band. The fluid settles against the back panel
