@@ -12,8 +12,12 @@
 
 #define BAND_PIXELS (LCD_H_RES * BAND_ROWS)
 
-static uint16_t s_color_lut[DEPTH_LEVELS * SPEED_LEVELS];
-static uint16_t s_highlight_lut[DEPTH_LEVELS * SPEED_LEVELS];
+// sim_dye_split() tags each particle 0 or 1.
+#define DYE_COUNT 2
+#define LUT_SIZE (DEPTH_LEVELS * SPEED_LEVELS)
+
+static uint16_t s_color_lut[DYE_COUNT][LUT_SIZE];
+static uint16_t s_highlight_lut[DYE_COUNT][LUT_SIZE];
 
 // Half-width of a filled disc, indexed by radius then by row offset.
 static uint8_t s_disc_span[DISC_MAX_R + 1][2 * DISC_MAX_R + 1];
@@ -42,45 +46,65 @@ static inline uint16_t rgb565(int r, int g, int b)
     return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
 }
 
-// Speed ramp: still water is deep blue and brightens through lighter blues as
-// it moves. White is the top of the ramp only, so it reads as spray thrown off
-// by a genuinely hard shake rather than as ordinary motion.
+// Speed ramps: still fluid takes the first stop and brightens through the
+// middle stops as it moves. White is the top of every ramp only, so it reads
+// as spray thrown off by a genuinely hard shake rather than as ordinary motion.
 #define RAMP_STOPS 4
 
-static void speed_color(float t, int *r, int *g, int *b)
-{
-    static const float stop_t[RAMP_STOPS] = {0.00f, 0.45f, 0.78f, 1.00f};
-    static const int stop_c[RAMP_STOPS][3] = {
-        {10, 45, 165},
-        {40, 125, 235},
-        {150, 205, 250},
-        {255, 255, 255},
-    };
+enum { RAMP_WATER, RAMP_LAVA, RAMP_SLIME, RAMP_COUNT };
 
+static const float s_ramp_t[RAMP_STOPS] = {0.00f, 0.45f, 0.78f, 1.00f};
+
+static const uint8_t s_ramps[RAMP_COUNT][RAMP_STOPS][3] = {
+    [RAMP_WATER] = {{10, 45, 165}, {40, 125, 235}, {150, 205, 250}, {255, 255, 255}},
+    [RAMP_LAVA] = {{120, 15, 0}, {220, 60, 0}, {255, 170, 30}, {255, 255, 255}},
+    [RAMP_SLIME] = {{20, 110, 20}, {70, 200, 40}, {180, 245, 110}, {255, 255, 255}},
+};
+
+// A colour mode picks one ramp per dye. A palette uses the same ramp twice.
+typedef struct {
+    const char *name;
+    uint8_t ramp[DYE_COUNT];
+} color_mode_t;
+
+static const color_mode_t s_modes[] = {
+    {"water", {RAMP_WATER, RAMP_WATER}},
+    {"lava", {RAMP_LAVA, RAMP_LAVA}},
+    {"slime", {RAMP_SLIME, RAMP_SLIME}},
+    {"dye", {RAMP_WATER, RAMP_LAVA}},
+};
+
+#define MODE_COUNT ((int)(sizeof(s_modes) / sizeof(s_modes[0])))
+
+// Written only by render_next_color_mode(). Read only by the render task.
+static volatile int s_mode_request;
+// The mode the LUTs hold. Render task only.
+static int s_mode;
+
+static void speed_color(const uint8_t stops[RAMP_STOPS][3], float t, int *r, int *g, int *b)
+{
     if (t <= 0.0f) {
-        *r = stop_c[0][0]; *g = stop_c[0][1]; *b = stop_c[0][2];
-        return;
-    }
-    if (t >= 1.0f) {
-        *r = stop_c[RAMP_STOPS - 1][0];
-        *g = stop_c[RAMP_STOPS - 1][1];
-        *b = stop_c[RAMP_STOPS - 1][2];
+        *r = stops[0][0]; *g = stops[0][1]; *b = stops[0][2];
         return;
     }
 
     for (int s = 0; s < RAMP_STOPS - 1; s++) {
-        if (t <= stop_t[s + 1]) {
-            const float f = (t - stop_t[s]) / (stop_t[s + 1] - stop_t[s]);
-            *r = (int)(stop_c[s][0] + f * (stop_c[s + 1][0] - stop_c[s][0]));
-            *g = (int)(stop_c[s][1] + f * (stop_c[s + 1][1] - stop_c[s][1]));
-            *b = (int)(stop_c[s][2] + f * (stop_c[s + 1][2] - stop_c[s][2]));
+        if (t <= s_ramp_t[s + 1]) {
+            const float f = (t - s_ramp_t[s]) / (s_ramp_t[s + 1] - s_ramp_t[s]);
+            *r = (int)(stops[s][0] + f * (stops[s + 1][0] - stops[s][0]));
+            *g = (int)(stops[s][1] + f * (stops[s + 1][1] - stops[s][1]));
+            *b = (int)(stops[s][2] + f * (stops[s + 1][2] - stops[s][2]));
             return;
         }
     }
+
+    *r = stops[RAMP_STOPS - 1][0];
+    *g = stops[RAMP_STOPS - 1][1];
+    *b = stops[RAMP_STOPS - 1][2];
 }
 
-// One table covering every combination of depth and speed, so per-particle
-// colouring is a single array read with no float maths.
+// One table per dye covering every combination of depth and speed, so
+// per-particle colouring is a single array read with no float maths.
 static void build_color_lut(void)
 {
     for (int d = 0; d < DEPTH_LEVELS; d++) {
@@ -96,20 +120,29 @@ static void build_color_lut(void)
             // plain multiply.
             const float speed_t = powf(linear, SPEED_COLOR_GAMMA);
 
-            int r, g, b;
-            speed_color(speed_t, &r, &g, &b);
-            s_color_lut[d * SPEED_LEVELS + s] =
-                SWAP16(rgb565((int)(r * dim), (int)(g * dim), (int)(b * dim)));
+            for (int dye = 0; dye < DYE_COUNT; dye++) {
+                int r, g, b;
+                speed_color(s_ramps[s_modes[s_mode].ramp[dye]], speed_t, &r, &g, &b);
+                s_color_lut[dye][d * SPEED_LEVELS + s] =
+                    SWAP16(rgb565((int)(r * dim), (int)(g * dim), (int)(b * dim)));
 
-            // The specular dot: the same colour lifted towards white, then
-            // dimmed by depth like everything else.
-            const float lift = HIGHLIGHT_LIFT;
-            const int hr = (int)((r + (255 - r) * lift) * dim);
-            const int hg = (int)((g + (255 - g) * lift) * dim);
-            const int hb = (int)((b + (255 - b) * lift) * dim);
-            s_highlight_lut[d * SPEED_LEVELS + s] = SWAP16(rgb565(hr, hg, hb));
+                // The specular dot: the same colour lifted towards white, then
+                // dimmed by depth like everything else.
+                const float lift = HIGHLIGHT_LIFT;
+                const int hr = (int)((r + (255 - r) * lift) * dim);
+                const int hg = (int)((g + (255 - g) * lift) * dim);
+                const int hb = (int)((b + (255 - b) * lift) * dim);
+                s_highlight_lut[dye][d * SPEED_LEVELS + s] = SWAP16(rgb565(hr, hg, hb));
+            }
         }
     }
+}
+
+const char *render_next_color_mode(void)
+{
+    const int next = (s_mode_request + 1) % MODE_COUNT;
+    s_mode_request = next;
+    return s_modes[next].name;
 }
 
 static void build_disc_spans(void)
@@ -205,9 +238,10 @@ static void project_all(int n)
         if (dl < 0) dl = 0;
         if (dl > DEPTH_LEVELS - 1) dl = DEPTH_LEVELS - 1;
 
+        const int dye = (s_snapshot[i].dye < DYE_COUNT) ? s_snapshot[i].dye : 0;
         const int lut = dl * SPEED_LEVELS + sl;
-        s_sc[i] = s_color_lut[lut];
-        s_sh[i] = s_highlight_lut[lut];
+        s_sc[i] = s_color_lut[dye][lut];
+        s_sh[i] = s_highlight_lut[dye][lut];
 
         // The highlight sits up and left of the disc by r/3 with radius r/2, so
         // it never reaches beyond the disc's own rows and this extent covers
@@ -227,6 +261,12 @@ static void project_all(int n)
 
 void render_frame(void)
 {
+    const int mode = s_mode_request;
+    if (mode != s_mode) {
+        s_mode = mode;
+        build_color_lut();
+    }
+
     const int n = sim_snapshot(s_snapshot, PARTICLE_MAX);
     project_all(n);
 

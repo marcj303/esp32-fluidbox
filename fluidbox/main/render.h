@@ -13,6 +13,10 @@ void render_init(void);
 // Makes the next frame send every band, for a panel whose contents were lost.
 void render_invalidate(void);
 
+// Selects the next colour mode and returns its name. The next frame applies
+// it. Call from one task only.
+const char *render_next_color_mode(void);
+
 // Takes a snapshot of the simulation and paints it. Blocks until the last
 // band has been handed to the DMA engine.
 void render_frame(void);

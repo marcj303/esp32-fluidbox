@@ -4,10 +4,11 @@
 // would show. It exists so box geometry — corner radius, perspective, the
 // wireframe, the back wall — can be checked and tuned without a flash cycle.
 //
-// Usage: preview [particles] > frame.ppm
+// Usage: preview [particles] [mode] > frame.ppm
 //
 // With 0 particles you get the empty box, which is the clearest way to look at
-// the frame itself.
+// the frame itself. Mode is the number of BOOT presses from the first colour
+// mode.
 
 #include <stdint.h>
 #include <stdio.h>
@@ -68,8 +69,12 @@ int sim_snapshot(sim_particle_view_t *out, int max)
 int main(int argc, char **argv)
 {
     s_particle_count = (argc > 1) ? atoi(argv[1]) : 0;
+    const int presses = (argc > 2) ? atoi(argv[2]) : 0;
 
     render_init();
+    for (int i = 0; i < presses; i++) {
+        fprintf(stderr, "colour mode %s\n", render_next_color_mode());
+    }
     render_frame();
 
     printf("P6\n%d %d\n255\n", LCD_H_RES, LCD_V_RES);
