@@ -1,0 +1,17 @@
+menu "FluidBox"
+
+    choice FLUIDBOX_BOARD
+        prompt "Target board"
+        default FLUIDBOX_BOARD_AMOLED_18
+        help
+            Waveshare board to build for. The boards differ in panel
+            resolution, panel reset and offset, and the PWR button input.
+
+        config FLUIDBOX_BOARD_AMOLED_18
+            bool "ESP32-S3-Touch-AMOLED-1.8"
+
+        config FLUIDBOX_BOARD_AMOLED_206
+            bool "ESP32-S3-Touch-AMOLED-2.06"
+    endchoice
+
+endmenu

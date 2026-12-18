@@ -3,12 +3,29 @@
 // Every tunable in FluidBox lives here. Anything you might want to change to
 // alter the look or the performance/quality tradeoff is a constant below.
 
+#include "sdkconfig.h"
+
+// ---------------------------------------------------------------------------
+// Board
+// ---------------------------------------------------------------------------
+
+// Values that differ between boards. BOX_W and BOX_H match the panel.
+// PX_PER_METER follows from the panel's pixel density.
+#if CONFIG_FLUIDBOX_BOARD_AMOLED_18
+#define LCD_H_RES 368
+#define LCD_V_RES 448
+#define BOX_W 368.0f
+#define BOX_H 448.0f
+#define PX_PER_METER 12677.0f
+#elif CONFIG_FLUIDBOX_BOARD_AMOLED_206
+#error "AMOLED-2.06 values are not defined yet"
+#else
+#error "No board selected"
+#endif
+
 // ---------------------------------------------------------------------------
 // Display
 // ---------------------------------------------------------------------------
-
-#define LCD_H_RES 368
-#define LCD_V_RES 448
 
 // The renderer never holds a whole frame. It draws one horizontal band at a
 // time into internal SRAM and DMAs it out while drawing the next one, which
@@ -33,11 +50,8 @@
 //
 // If you change this, check GRID_CZ in sim.c: every grid cell has to stay at
 // least one smoothing radius deep.
-#define BOX_W 368.0f
-#define BOX_H 448.0f
 #define BOX_D 75.0f
 
-#define PX_PER_METER 12677.0f
 #define PX_PER_MM (PX_PER_METER / 1000.0f)
 
 // The panel's corners are rounded, so the box has to be too. With a square box
@@ -218,13 +232,15 @@
 // Flip a sign here if the fluid falls the wrong way.
 //
 // An accelerometer reports the reaction to gravity, so whichever axis points
-// up reads positive. Measured on this board:
+// up reads positive. Measured on the AMOLED-1.8:
 //   flat, screen up          -> (0, 0, -9.9)   up is IMU -z, so sim z = az
 //   upright, port right      -> (+10.6, 0, 0)  up is IMU +x, so sim y = -ax
 //   right edge to the floor  -> (0, -9.6, 0)   up is IMU -y, so sim x = ay
+#if CONFIG_FLUIDBOX_BOARD_AMOLED_18
 #define IMU_MAP_X(ax, ay, az) (ay)
 #define IMU_MAP_Y(ax, ay, az) (-(ax))
 #define IMU_MAP_Z(ax, ay, az) (az)
+#endif
 
 // ---------------------------------------------------------------------------
 // Rendering
