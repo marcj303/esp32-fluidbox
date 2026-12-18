@@ -18,8 +18,16 @@
 #define LCD_DATA2 GPIO_NUM_6
 #define LCD_DATA3 GPIO_NUM_7
 
+#if CONFIG_FLUIDBOX_BOARD_AMOLED_18
+// The TCA9554 IO expander holds the panel reset.
+#define LCD_RST GPIO_NUM_NC
 #define TOUCH_ADDR_CST820 0x15
 #define V2_PANEL_X_GAP 0x10
+#else
+#define LCD_RST GPIO_NUM_8
+// The visible area starts 22 columns into the CO5300 frame memory.
+#define PANEL_X_GAP 0x16
+#endif
 
 #define LCD_CMD_BRIGHTNESS 0x51
 
@@ -38,7 +46,6 @@ static DMA_ATTR uint16_t s_band_buf[2][BAND_PIXELS];
 static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_panel_io_handle_t s_io;
 static SemaphoreHandle_t s_buffers_free;
-static bool s_is_v2;
 
 // Same power-on sequence Waveshare uses: pixel format RGB565, brightness and
 // HBM registers open, full-window address set, sleep out, display on.
@@ -50,8 +57,13 @@ static const co5300_lcd_init_cmd_t s_init_cmds[] = {
     {0x53, (uint8_t[]){0x20}, 1, 0},
     {0x51, (uint8_t[]){0xFF}, 1, 0},
     {0x63, (uint8_t[]){0xFF}, 1, 0},
+#if CONFIG_FLUIDBOX_BOARD_AMOLED_18
     {0x2A, (uint8_t[]){0x00, 0x00, 0x01, 0x6F}, 4, 0},
     {0x2B, (uint8_t[]){0x00, 0x00, 0x01, 0xBF}, 4, 0},
+#else
+    {0x2A, (uint8_t[]){0x00, 0x16, 0x01, 0xAF}, 4, 0},
+    {0x2B, (uint8_t[]){0x00, 0x00, 0x01, 0xF5}, 4, 0},
+#endif
     {0x11, NULL, 0, 100},
     {0x29, NULL, 0, 0},
 };
@@ -69,6 +81,7 @@ static bool IRAM_ATTR on_trans_done(esp_lcd_panel_io_handle_t io,
     return higher_priority_woken == pdTRUE;
 }
 
+#if CONFIG_FLUIDBOX_BOARD_AMOLED_18
 // The two board revisions differ only in the touch controller address and a
 // 16 pixel horizontal offset on the panel.
 static bool detect_v2(i2c_master_bus_handle_t bus)
@@ -81,10 +94,16 @@ static bool detect_v2(i2c_master_bus_handle_t bus)
              is_v2 ? "V2 (CO5300/CST820)" : "original (SH8601/FT3168)");
     return is_v2;
 }
+#endif
 
 esp_err_t display_init(i2c_master_bus_handle_t i2c_bus)
 {
-    s_is_v2 = detect_v2(i2c_bus);
+#if CONFIG_FLUIDBOX_BOARD_AMOLED_18
+    const int x_gap = detect_v2(i2c_bus) ? V2_PANEL_X_GAP : 0;
+#else
+    (void)i2c_bus;
+    const int x_gap = PANEL_X_GAP;
+#endif
 
     s_buffers_free = xSemaphoreCreateCounting(2, 2);
     if (s_buffers_free == NULL) {
@@ -113,7 +132,7 @@ esp_err_t display_init(i2c_master_bus_handle_t i2c_bus)
         .flags.use_qspi_interface = 1,
     };
     const esp_lcd_panel_dev_config_t panel_config = {
-        .reset_gpio_num = GPIO_NUM_NC,
+        .reset_gpio_num = LCD_RST,
         .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
         .bits_per_pixel = 16,
         .vendor_config = (void *)&vendor_config,
@@ -123,7 +142,7 @@ esp_err_t display_init(i2c_master_bus_handle_t i2c_bus)
 
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(s_panel), TAG, "panel reset failed");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), TAG, "panel setup failed");
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_set_gap(s_panel, s_is_v2 ? V2_PANEL_X_GAP : 0, 0),
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_set_gap(s_panel, x_gap, 0),
                         TAG, "panel gap failed");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "display on failed");
 

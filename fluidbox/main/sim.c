@@ -13,11 +13,17 @@
 // Uniform grid used for neighbour lookup. Each cell must be at least one
 // smoothing radius across in every axis, so that a particle's neighbours can
 // only ever lie in the 3x3x3 block of cells around it. These are as fine as
-// SMOOTH_RADIUS 28 permits: 368/13 = 28.3, 448/16 = 28.0 and 75/2 = 37.5. Raise
-// the radius and they have to come down, or particles will miss neighbours in
-// the next cell but one. init() checks this at runtime.
+// SMOOTH_RADIUS 28 permits: 368/13 = 28.3, 448/16 = 28.0 and 75/2 = 37.5 on the
+// AMOLED-1.8, 410/14 = 29.3 and 502/17 = 29.5 on the AMOLED-2.06. Raise the
+// radius and they have to come down, or particles will miss neighbours in the
+// next cell but one. init() checks this at runtime.
+#if CONFIG_FLUIDBOX_BOARD_AMOLED_18
 #define GRID_CX 13
 #define GRID_CY 16
+#else
+#define GRID_CX 14
+#define GRID_CY 17
+#endif
 #define GRID_CZ 2
 #define GRID_CELLS (GRID_CX * GRID_CY * GRID_CZ)
 

@@ -18,7 +18,12 @@
 #define BOX_H 448.0f
 #define PX_PER_METER 12677.0f
 #elif CONFIG_FLUIDBOX_BOARD_AMOLED_206
-#error "AMOLED-2.06 values are not defined yet"
+#define LCD_H_RES 410
+#define LCD_V_RES 502
+#define BOX_W 410.0f
+#define BOX_H 502.0f
+// 648.2 px across a 2.06 inch diagonal, about 315 ppi.
+#define PX_PER_METER 12387.0f
 #else
 #error "No board selected"
 #endif
@@ -238,11 +243,11 @@
 //   flat, screen up          -> (0, 0, -9.9)   up is IMU -z, so sim z = az
 //   upright, port right      -> (+10.6, 0, 0)  up is IMU +x, so sim y = -ax
 //   right edge to the floor  -> (0, -9.6, 0)   up is IMU -y, so sim x = ay
-#if CONFIG_FLUIDBOX_BOARD_AMOLED_18
+//
+// The AMOLED-2.06 uses the AMOLED-1.8 mapping until it is measured.
 #define IMU_MAP_X(ax, ay, az) (ay)
 #define IMU_MAP_Y(ax, ay, az) (-(ax))
 #define IMU_MAP_Z(ax, ay, az) (az)
-#endif
 
 // ---------------------------------------------------------------------------
 // Rendering
