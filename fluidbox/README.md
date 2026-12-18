@@ -130,8 +130,8 @@ matrix rather than dedicated IOMUX pins.
 
 Per-pixel float maths would be hopeless at this rate, so every colour a particle
 can be is computed once into a table of `DEPTH_LEVELS x SPEED_LEVELS` entries
-(16 x 64) for each of the two dyes. Speed picks a position along a ramp, such as
-deep blue -> bright blue -> pale blue -> white for water. Depth multiplies the
+(16 x 64) for each of the three dyes. Speed picks a position along a ramp, such
+as deep blue -> bright blue -> pale blue -> white. Depth multiplies the
 whole thing down towards `DEPTH_DIM_MIN`. Drawing a particle is then one table
 lookup.
 
@@ -148,29 +148,37 @@ The values are stored byte-swapped, because the panel wants RGB565 in the
 opposite byte order from how the CPU keeps a `uint16_t`. Doing that once in the
 table beats doing it per pixel.
 
-### Colour modes and dye
+### Colour bands
 
-A short BOOT press selects the next colour mode: water, lava, slime, dye, then
-water again. Each mode names one ramp for each dye. The first three use the
-same ramp for both dyes, so they look like one liquid. The dye mode draws dye 0
-as water and dye 1 as lava.
+A short BOOT press selects the next band count: 1, 2, 3, then 1 again. The
+fluid starts as one band.
 
-Every particle carries a dye tag, 0 or 1, which moves with it when the solver
+Every particle carries a dye tag, 0 to 2, which moves with it when the solver
 reorders the particle arrays. A BOOT press and a PWR reset each split the fluid
-at its mean x: particles on the left get dye 0 and the rest get dye 1. The
-split follows the fluid rather than the box centre, so a pool tilted against
-one wall still gets both colours. Shaking then marbles the two colours together.
+into vertical bands, left to right, with the same number of particles in each.
+The split follows the fluid rather than the box, so a pool tilted against one
+wall still gets every colour. Shaking then marbles the colours together.
 
-A hard shake (see [The hard shake](#the-hard-shake)) keeps the mode but builds
-its ramps from random hues. A mode with one ramp gets one hue for the whole
-fluid. The dye mode gets two hues 90 to 270 degrees apart, so the two colours
-still contrast. Each random ramp runs from a dark shade of the hue through a
-light shade to white, with the saturation and value in `s_hue_sv`. The next
-BOOT press returns to the fixed ramps.
+Until the first hard shake, each band count has fixed colours: blue for one
+band, red and blue for two, and cyan, magenta and yellow for three. The hues are
+in `s_start_hues`. The blue is `COLOR_START_HUE`.
+
+A hard shake (see [The hard shake](#the-hard-shake)) changes the colours and
+keeps the band count. Only a hard shake changes the colours after that. Each
+shake steps the hue of the first band by the golden angle, 137.5 degrees, plus
+up to 25 degrees of random offset either way. The golden angle spreads the hues
+of many shakes round the whole circle, and the gap from the last colour is
+always at least 112 degrees. The other bands take hues spaced evenly round the
+circle from the first: opposite for two bands, 120 degrees apart for three.
+
+The hues are in OKLCH, a colour space where equal steps look equally different.
+Each ramp runs from a dark shade of its hue through a light shade to white. The
+lightness and chroma of each shade are in `s_hue_lc`. Every hue gets the same
+lightness, so no colour looks darker than another. Cyan and yellow come out as
+deep teal and olive, because both need a high lightness to look bright.
 
 The render task rebuilds the tables at the start of the first frame after a
-mode or hue change. The ramps live in `s_ramps` and the modes in `s_modes`,
-both in `render.c`.
+band count or hue change.
 
 ### Selling the third dimension
 
@@ -309,8 +317,8 @@ table in `sim.c`. A curved stroke needs several short segments.
 ```
 tools/preview/build.sh        # empty box
 tools/preview/build.sh 780    # with a placeholder block of fluid
-tools/preview/build.sh 780 3  # the same, three BOOT presses on: the dye mode
-tools/preview/build.sh 780 3 12345  # the dye mode with random hues from seed 12345
+tools/preview/build.sh 780 3  # the same, in three colour bands
+tools/preview/build.sh 780 3 12345  # three bands after one hard shake with seed 12345
 ```
 
 Geometry changes are far quicker to judge this way than by flashing, and because
@@ -553,7 +561,7 @@ calmer surface, raise it for snappier motion.
 ### The PWR and BOOT buttons
 
 A short PWR press re-seeds the fluid. A short BOOT press selects the next colour
-mode. Both are debounced, and only fire on release if the press was shorter
+band count. Both are debounced, and only fire on release if the press was shorter
 than 1.5 s.
 
 On the AMOLED-1.8 it is read from pin 4 of the TCA9554 IO expander over I2C. The
@@ -572,8 +580,8 @@ while connecting USB still enters download mode. The firmware never drives it.
 
 ### The hard shake
 
-A hard shake gives the current colour mode random hues (see
-[Colour modes and dye](#colour-modes-and-dye)). It fires when
+A hard shake changes the colours of the bands (see
+[Colour bands](#colour-bands)). It fires when
 `HARD_SHAKE_COUNT` IMU samples (3) exceed `HARD_SHAKE_MPS2` (20 m/s^2, about 2 g)
 of shake within `HARD_SHAKE_WINDOW_MS` (1 s). Further shakes are then ignored for
 `HARD_SHAKE_LOCKOUT_MS` (2 s), so one shake fires once.
@@ -673,7 +681,7 @@ Everything adjustable is in [`main/config.h`](main/config.h).
 | Disable swirl | `ROTATION_GAIN` to 0 |
 | Screen dark sooner or later | `IDLE_BLANK_MS`; `AUTO_OFF_MS` for the battery power-off |
 | Wake on a lighter or only a harder pick-up | `IDLE_SHAKE_MPS2` down or up |
-| Different colours, or another mode | `s_ramps` and `s_modes` in `render.c`; `s_hue_sv` for the random hues |
+| Different colours | `s_start_hues` in `render.c` and `COLOR_START_HUE` for the colours before a shake; `s_hue_lc` for the shades; `GOLDEN_ANGLE` and `HUE_JITTER` for the shake step |
 | Hard shake fires during play, or never | `HARD_SHAKE_MPS2` up or down; `HARD_SHAKE_COUNT` for how long it must last |
 | Wider or stronger poke | `POKE_RADIUS_PX`; `POKE_GAIN` |
 | Taller, bolder or bigger letter | `RELIEF_TUBE_H`; `RELIEF_TUBE_R` for stroke width; `RELIEF_E_W` and `RELIEF_E_H` for size; `RELIEF_ENABLE` to 0 removes it |
@@ -682,12 +690,12 @@ Everything adjustable is in [`main/config.h`](main/config.h).
 
 Internal SRAM is the binding constraint, not flash. Roughly 167 bytes per
 particle across the position, velocity, density, dye and snapshot arrays, plus
-41 KB of band buffers (46 KB on the AMOLED-2.06) and 8 KB of colour tables. The
+41 KB of band buffers (46 KB on the AMOLED-2.06) and 12 KB of colour tables. The
 static DRAM segment has its own ceiling separate from the heap, which is why
 1200 particles failed to link while 120 KB of heap was still free.
 
 `PARTICLE_MAX` equals `PARTICLE_COUNT`, because unused particle slots cost static
-DRAM. On the AMOLED-2.06 that leaves about 12 KB of static DRAM spare. The
+DRAM. On the AMOLED-2.06 that leaves about 8 KB of static DRAM spare. The
 letter on the back panel is a const segment table in flash, so it costs no DRAM.
 
 ---
@@ -699,7 +707,7 @@ letter on the back panel is a const segment table in flash, so it costs no DRAM.
 | `main/main.c` | Startup, and the two tasks |
 | `main/config.h` | Every tunable constant |
 | `main/display.c` | Panel bring-up, band buffers, DMA |
-| `main/render.c` | Projection, colour modes and tables, particle rasteriser |
+| `main/render.c` | Projection, colour bands and tables, particle rasteriser |
 | `main/sim.c` | The fluid solver and the dye tags |
 | `main/imu.c` | QMI8658, gravity/shake separation, hard-shake detection |
 | `main/button.c` | PWR via the IO expander (1.8) or GPIO10 (2.06), BOOT on GPIO0 |
