@@ -18,6 +18,8 @@
 #define PWR_GPIO GPIO_NUM_10
 #endif
 
+#define BOOT_GPIO GPIO_NUM_0
+
 #define DEBOUNCE_SAMPLES 2
 #define SHORT_PRESS_MAX_MS 1500
 
@@ -31,6 +33,7 @@ typedef struct {
 } button_state_t;
 
 static button_state_t s_buttons[BUTTON_COUNT];
+static bool s_boot_ready;
 
 #if CONFIG_FLUIDBOX_BOARD_AMOLED_18
 static i2c_master_dev_handle_t s_dev;
@@ -47,7 +50,7 @@ static esp_err_t write_reg(uint8_t reg, uint8_t value)
     return i2c_master_transmit(s_dev, payload, sizeof(payload), 100);
 }
 
-esp_err_t button_init(i2c_master_bus_handle_t bus)
+static esp_err_t init_pwr(i2c_master_bus_handle_t bus)
 {
     const i2c_device_config_t cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
@@ -103,7 +106,7 @@ static bool read_pwr_pressed(bool *pressed)
     return true;
 }
 #else
-esp_err_t button_init(i2c_master_bus_handle_t bus)
+static esp_err_t init_pwr(i2c_master_bus_handle_t bus)
 {
     (void)bus;
 
@@ -131,11 +134,44 @@ static bool read_pwr_pressed(bool *pressed)
 }
 #endif
 
+static void init_boot(void)
+{
+    // GPIO0 is a strapping pin. The chip samples it only at reset.
+    const gpio_config_t cfg = {
+        .pin_bit_mask = 1ULL << BOOT_GPIO,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    const esp_err_t ret = gpio_config(&cfg);
+    if (ret != ESP_OK) {
+        ESP_LOGW(TAG, "GPIO%d config failed: %s", BOOT_GPIO, esp_err_to_name(ret));
+        return;
+    }
+
+    s_boot_ready = true;
+    ESP_LOGI(TAG, "BOOT button ready on GPIO%d (level %d)", BOOT_GPIO, gpio_get_level(BOOT_GPIO));
+}
+
+esp_err_t button_init(i2c_master_bus_handle_t bus)
+{
+    init_boot();
+    return init_pwr(bus);
+}
+
 static bool read_pressed(button_id_t id, bool *pressed)
 {
     switch (id) {
     case BUTTON_PWR:
         return read_pwr_pressed(pressed);
+    case BUTTON_BOOT:
+        if (!s_boot_ready) {
+            return false;
+        }
+        // BOOT pulls GPIO0 low while held.
+        *pressed = gpio_get_level(BOOT_GPIO) == 0;
+        return true;
     default:
         return false;
     }
@@ -162,7 +198,8 @@ bool button_take_short_press(button_id_t id)
         if (pressed) {
             b->press_started_us = esp_timer_get_time();
         } else {
-            // A long hold is the hardware power-off gesture; ignore it here.
+            // A long PWR hold is the hardware power-off gesture. Long holds
+            // are ignored on every button.
             const int64_t held_ms = (esp_timer_get_time() - b->press_started_us) / 1000;
             if (held_ms <= SHORT_PRESS_MAX_MS) {
                 b->pending_short_press = true;
