@@ -1,8 +1,11 @@
 CONFIG_IDF_TARGET="esp32s3"
 
-# 16 MB QIO flash, single large app partition (no OTA needed here).
+# AMOLED-2.06. For the AMOLED-1.8, select it in menuconfig and set 16 MB flash.
+CONFIG_FLUIDBOX_BOARD_AMOLED_206=y
+
+# 32 MB QIO flash, single large app partition (no OTA needed here).
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
-CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
 CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 
 # Octal PSRAM. The renderer and simulation live in internal SRAM, but keeping
