@@ -86,6 +86,12 @@ static const float s_hue_lc[RAMP_STOPS - 1][2] = {{0.40f, 0.20f}, {0.62f, 0.20f}
 #define CHROMA_STEP 0.005f
 #define DEG_TO_RAD 0.0174532925f
 
+// Each random hue steps this far round from the last. Steps by the golden
+// angle never come back close to an earlier hue, and many of them cover the
+// circle evenly. The seed adds up to HUE_JITTER either way.
+#define GOLDEN_ANGLE 137.508f
+#define HUE_JITTER 25.0f
+
 // Written only by render_next_color_mode() and render_random_hues(), from one
 // task. Read only by the render task.
 static volatile int s_mode_request;
@@ -94,6 +100,8 @@ static volatile uint32_t s_hue_seed_request;
 // The mode and seed the LUTs hold. Render task only.
 static int s_mode;
 static uint32_t s_hue_seed;
+// OKLCH hue in degrees of the first dye on screen. Render task only.
+static float s_hue_base;
 
 // OKLab to linear sRGB. The matrices are from Bjorn Ottosson, "A perceptual
 // color space for image processing" (2020).
@@ -136,6 +144,34 @@ static void oklch_to_rgb(float lum, float chroma, float h, uint8_t out[3])
     }
 }
 
+// The sRGB transfer curve, encoded to linear light.
+static float srgb_decode(float x)
+{
+    return (x <= 0.04045f) ? x / 12.92f : powf((x + 0.055f) / 1.055f, 2.4f);
+}
+
+// The OKLCH hue in degrees of an sRGB colour. Inverse of oklch_to_rgb(), with
+// the matrices from the same source.
+static float rgb_to_oklch_hue(const uint8_t rgb[3])
+{
+    const float r = srgb_decode(rgb[0] / 255.0f);
+    const float g = srgb_decode(rgb[1] / 255.0f);
+    const float b = srgb_decode(rgb[2] / 255.0f);
+    const float l = cbrtf(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b);
+    const float m = cbrtf(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b);
+    const float s = cbrtf(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b);
+    const float lab_a = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s;
+    const float lab_b = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s;
+    const float h = atan2f(lab_b, lab_a) / DEG_TO_RAD;
+    return (h < 0.0f) ? h + 360.0f : h;
+}
+
+// The hue of a fixed mode: its first dye at the second ramp stop.
+static float mode_hue(int mode)
+{
+    return rgb_to_oklch_hue(s_ramps[s_modes[mode].ramp[0]][1]);
+}
+
 static void hue_ramp(float hue, uint8_t out[RAMP_STOPS][3])
 {
     for (int s = 0; s < RAMP_STOPS - 1; s++) {
@@ -155,12 +191,10 @@ static void mode_ramps(uint8_t out[DYE_COUNT][RAMP_STOPS][3])
         return;
     }
 
-    // A mode with one ramp gets one hue. A mode with two ramps gets a second
-    // hue 90 to 270 degrees away, so the two dyes contrast.
-    const float h0 = (float)(s_hue_seed % 360u);
-    const float h1 = (mode->ramp[0] == mode->ramp[1])
-                         ? h0
-                         : fmodf(h0 + 90.0f + (float)((s_hue_seed >> 16) % 181u), 360.0f);
+    // A mode with one ramp gets one hue. A mode with two ramps gets the
+    // opposite hue for its second dye, so the two dyes contrast.
+    const float h0 = s_hue_base;
+    const float h1 = (mode->ramp[0] == mode->ramp[1]) ? h0 : fmodf(h0 + 180.0f, 360.0f);
     hue_ramp(h0, out[0]);
     hue_ramp(h1, out[1]);
 }
@@ -258,6 +292,7 @@ static inline void project(float x, float y, float z, int *out_x, int *out_y, fl
 
 void render_init(void)
 {
+    s_hue_base = mode_hue(s_mode);
     build_color_lut();
     build_disc_spans();
 
@@ -359,6 +394,12 @@ void render_frame(void)
     const int mode = s_mode_request;
     const uint32_t hue_seed = s_hue_seed_request;
     if (mode != s_mode || hue_seed != s_hue_seed) {
+        if (hue_seed == 0) {
+            s_hue_base = mode_hue(mode);
+        } else if (hue_seed != s_hue_seed) {
+            const float jitter = (float)(hue_seed % 1001u) * (HUE_JITTER / 500.0f) - HUE_JITTER;
+            s_hue_base = fmodf(s_hue_base + GOLDEN_ANGLE + jitter + 360.0f, 360.0f);
+        }
         s_mode = mode;
         s_hue_seed = hue_seed;
         build_color_lut();
