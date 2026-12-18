@@ -12,7 +12,12 @@
 // AXP2101 power chip and cuts power in hardware, so that behaviour is left
 // alone.
 
+typedef enum {
+    BUTTON_PWR,
+    BUTTON_COUNT,
+} button_id_t;
+
 esp_err_t button_init(i2c_master_bus_handle_t bus);
 
 // Call periodically. Returns true exactly once per completed short press.
-bool button_take_short_press(void);
+bool button_take_short_press(button_id_t id);

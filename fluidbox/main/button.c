@@ -23,10 +23,14 @@
 
 static const char *TAG = "button";
 
-static bool s_stable_state;
-static int s_agree_count;
-static int64_t s_press_started_us;
-static bool s_pending_short_press;
+typedef struct {
+    bool stable_state;
+    int agree_count;
+    int64_t press_started_us;
+    bool pending_short_press;
+} button_state_t;
+
+static button_state_t s_buttons[BUTTON_COUNT];
 
 #if CONFIG_FLUIDBOX_BOARD_AMOLED_18
 static i2c_master_dev_handle_t s_dev;
@@ -81,7 +85,7 @@ esp_err_t button_init(i2c_master_bus_handle_t bus)
     return ESP_OK;
 }
 
-static bool read_pressed(bool *pressed)
+static bool read_pwr_pressed(bool *pressed)
 {
     uint8_t input = 0;
     if (read_reg(EXPANDER_REG_INPUT, &input) != ESP_OK) {
@@ -120,39 +124,54 @@ esp_err_t button_init(i2c_master_bus_handle_t bus)
     return ESP_OK;
 }
 
-static bool read_pressed(bool *pressed)
+static bool read_pwr_pressed(bool *pressed)
 {
     *pressed = gpio_get_level(PWR_GPIO) != 0;
     return true;
 }
 #endif
 
-bool button_take_short_press(void)
+static bool read_pressed(button_id_t id, bool *pressed)
 {
+    switch (id) {
+    case BUTTON_PWR:
+        return read_pwr_pressed(pressed);
+    default:
+        return false;
+    }
+}
+
+bool button_take_short_press(button_id_t id)
+{
+    if ((unsigned)id >= BUTTON_COUNT) {
+        return false;
+    }
+    button_state_t *b = &s_buttons[id];
+
     bool pressed;
-    if (!read_pressed(&pressed)) {
+    if (!read_pressed(id, &pressed)) {
         return false;
     }
 
-    if (pressed == s_stable_state) {
-        s_agree_count = 0;
-    } else if (++s_agree_count >= DEBOUNCE_SAMPLES) {
-        s_agree_count = 0;
-        s_stable_state = pressed;
+    if (pressed == b->stable_state) {
+        b->agree_count = 0;
+    } else if (++b->agree_count >= DEBOUNCE_SAMPLES) {
+        b->agree_count = 0;
+        b->stable_state = pressed;
 
         if (pressed) {
-            s_press_started_us = esp_timer_get_time();
+            b->press_started_us = esp_timer_get_time();
         } else {
             // A long hold is the hardware power-off gesture; ignore it here.
-            const int64_t held_ms = (esp_timer_get_time() - s_press_started_us) / 1000;
+            const int64_t held_ms = (esp_timer_get_time() - b->press_started_us) / 1000;
             if (held_ms <= SHORT_PRESS_MAX_MS) {
-                s_pending_short_press = true;
+                b->pending_short_press = true;
             }
         }
     }
 
-    if (s_pending_short_press) {
-        s_pending_short_press = false;
+    if (b->pending_short_press) {
+        b->pending_short_press = false;
         return true;
     }
     return false;

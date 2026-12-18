@@ -137,7 +137,7 @@ static void sim_task(void *arg)
 
         if (now - last_button_us >= BUTTON_PERIOD_MS * 1000) {
             last_button_us = now;
-            if (button_take_short_press()) {
+            if (button_take_short_press(BUTTON_PWR)) {
                 last_active_us = now;
                 // A press on a dark screen only wakes it.
                 if (s_screen_on) {
