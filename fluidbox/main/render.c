@@ -76,9 +76,15 @@ static const color_mode_t s_modes[] = {
 
 #define MODE_COUNT ((int)(sizeof(s_modes) / sizeof(s_modes[0])))
 
-// Saturation and value of the first three stops of a random-hue ramp. They sit
-// close to the fixed ramps. The last stop is white.
-static const float s_hue_sv[RAMP_STOPS - 1][2] = {{0.90f, 0.55f}, {0.85f, 0.90f}, {0.50f, 1.00f}};
+// OKLCH lightness and largest chroma of the first three stops of a random-hue
+// ramp. Every hue gets the same lightness, so no hue looks darker than another.
+// The lightness matches the fixed ramps. Yellows come out mustard at the lower
+// stops, because yellow needs a high lightness. The last stop is white.
+static const float s_hue_lc[RAMP_STOPS - 1][2] = {{0.40f, 0.20f}, {0.62f, 0.20f}, {0.85f, 0.12f}};
+
+// Chroma drops in these steps until a colour fits in sRGB.
+#define CHROMA_STEP 0.005f
+#define DEG_TO_RAD 0.0174532925f
 
 // Written only by render_next_color_mode() and render_random_hues(), from one
 // task. Read only by the render task.
@@ -89,31 +95,51 @@ static volatile uint32_t s_hue_seed_request;
 static int s_mode;
 static uint32_t s_hue_seed;
 
-// h in degrees [0, 360). s and v in [0, 1].
-static void hsv_to_rgb(float h, float s, float v, uint8_t out[3])
+// OKLab to linear sRGB. The matrices are from Bjorn Ottosson, "A perceptual
+// color space for image processing" (2020).
+static void oklab_to_linear(float lum, float a, float b, float out[3])
 {
-    const float c = v * s;
-    const float hp = h / 60.0f;
-    const float x = c * (1.0f - fabsf(fmodf(hp, 2.0f) - 1.0f));
-    float r = 0.0f, g = 0.0f, b = 0.0f;
-    switch ((int)hp) {
-    case 0: r = c; g = x; break;
-    case 1: r = x; g = c; break;
-    case 2: g = c; b = x; break;
-    case 3: g = x; b = c; break;
-    case 4: r = x; b = c; break;
-    default: r = c; b = x; break;
+    const float l = lum + 0.3963377774f * a + 0.2158037573f * b;
+    const float m = lum - 0.1055613458f * a - 0.0638541728f * b;
+    const float s = lum - 0.0894841775f * a - 1.2914855480f * b;
+    const float l3 = l * l * l, m3 = m * m * m, s3 = s * s * s;
+    out[0] = 4.0767416621f * l3 - 3.3077115913f * m3 + 0.2309699292f * s3;
+    out[1] = -1.2684380046f * l3 + 2.6097574011f * m3 - 0.3413193965f * s3;
+    out[2] = -0.0041960863f * l3 - 0.7034186147f * m3 + 1.7076147010f * s3;
+}
+
+// The sRGB transfer curve, linear light to encoded.
+static float srgb_encode(float x)
+{
+    return (x <= 0.0031308f) ? 12.92f * x : 1.055f * powf(x, 1.0f / 2.4f) - 0.055f;
+}
+
+// lum and chroma in OKLCH units, h in degrees. The chroma drops until the
+// colour fits in sRGB, so the hue and lightness hold.
+static void oklch_to_rgb(float lum, float chroma, float h, uint8_t out[3])
+{
+    const float ca = cosf(h * DEG_TO_RAD);
+    const float sa = sinf(h * DEG_TO_RAD);
+    float rgb[3];
+    for (;;) {
+        oklab_to_linear(lum, chroma * ca, chroma * sa, rgb);
+        const bool fits = rgb[0] >= 0.0f && rgb[0] <= 1.0f && rgb[1] >= 0.0f &&
+                          rgb[1] <= 1.0f && rgb[2] >= 0.0f && rgb[2] <= 1.0f;
+        if (fits || chroma <= 0.0f) {
+            break;
+        }
+        chroma = fmaxf(chroma - CHROMA_STEP, 0.0f);
     }
-    const float m = v - c;
-    out[0] = (uint8_t)((r + m) * 255.0f + 0.5f);
-    out[1] = (uint8_t)((g + m) * 255.0f + 0.5f);
-    out[2] = (uint8_t)((b + m) * 255.0f + 0.5f);
+    for (int k = 0; k < 3; k++) {
+        const float x = fminf(fmaxf(rgb[k], 0.0f), 1.0f);
+        out[k] = (uint8_t)(srgb_encode(x) * 255.0f + 0.5f);
+    }
 }
 
 static void hue_ramp(float hue, uint8_t out[RAMP_STOPS][3])
 {
     for (int s = 0; s < RAMP_STOPS - 1; s++) {
-        hsv_to_rgb(hue, s_hue_sv[s][0], s_hue_sv[s][1], out[s]);
+        oklch_to_rgb(s_hue_lc[s][0], s_hue_lc[s][1], hue, out[s]);
     }
     memset(out[RAMP_STOPS - 1], 255, 3);
 }
