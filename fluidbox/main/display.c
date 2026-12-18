@@ -176,3 +176,23 @@ esp_err_t display_set_brightness(uint8_t level)
 {
     return esp_lcd_panel_io_tx_param(s_io, LCD_CMD_BRIGHTNESS, &level, 1);
 }
+
+esp_err_t display_sleep(bool sleep)
+{
+    if (sleep) {
+        // Both band transfers must finish before the panel stops taking pixels.
+        xSemaphoreTake(s_buffers_free, portMAX_DELAY);
+        xSemaphoreTake(s_buffers_free, portMAX_DELAY);
+        xSemaphoreGive(s_buffers_free);
+        xSemaphoreGive(s_buffers_free);
+
+        ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, false), TAG, "display off failed");
+        return esp_lcd_panel_disp_sleep(s_panel, true);
+    }
+
+    // With a reset GPIO the driver resets and re-initializes the panel here,
+    // which restores the init brightness.
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_sleep(s_panel, false), TAG, "panel wake failed");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "display on failed");
+    return display_set_brightness(DISPLAY_BRIGHTNESS);
+}

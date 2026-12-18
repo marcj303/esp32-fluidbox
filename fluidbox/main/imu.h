@@ -22,3 +22,7 @@ bool imu_read(float dt, sim_forces_t *out);
 // Most recent raw accelerometer reading in m/s^2, for the startup log that
 // confirms the axis mapping.
 void imu_raw_accel(float out[3]);
+
+// esp_timer time of the last sample with shake above IDLE_SHAKE_MPS2. 0 until
+// the first such sample.
+int64_t imu_last_motion_us(void);

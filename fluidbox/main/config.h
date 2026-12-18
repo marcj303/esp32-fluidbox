@@ -253,6 +253,24 @@
 #define IMU_MAP_Z(ax, ay, az) (az)
 
 // ---------------------------------------------------------------------------
+// Idle
+// ---------------------------------------------------------------------------
+
+// A board left still shows a settled pool, a static image that burns into the
+// AMOLED. After this long without motion or a PWR press, the panel sleeps.
+// Motion or PWR wakes it. 0 keeps the panel on.
+#if CONFIG_FLUIDBOX_BOARD_AMOLED_206
+#define IDLE_BLANK_MS (60 * 1000)
+#else
+#define IDLE_BLANK_MS 0
+#endif
+
+// Shake, in m/s^2, that counts as motion. Shake is the accelerometer minus its
+// low pass, so a pick-up crosses it while a board on a table does not. The
+// touch of a finger on PWR stays below it.
+#define IDLE_SHAKE_MPS2 1.0f
+
+// ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
 

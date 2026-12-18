@@ -27,3 +27,8 @@ esp_err_t display_flush_band(int band_index, const uint16_t *buffer);
 
 // 0..255. The panel dims itself; there is no backlight pin on an AMOLED.
 esp_err_t display_set_brightness(uint8_t level);
+
+// Turns the panel off and puts it to sleep, or wakes it at DISPLAY_BRIGHTNESS.
+// Call it from the rendering task between frames. The panel contents are lost
+// across a sleep.
+esp_err_t display_sleep(bool sleep);

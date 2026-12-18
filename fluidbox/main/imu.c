@@ -5,6 +5,7 @@
 
 #include "config.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -31,6 +32,7 @@ static float s_lp[3];  // low-passed accelerometer, i.e. the gravity part
 static bool s_lp_primed;
 static float s_prev_omega[3];
 static float s_raw_accel[3];
+static int64_t s_last_motion_us;
 
 static esp_err_t detect_address(i2c_master_bus_handle_t bus, uint8_t *address)
 {
@@ -102,6 +104,11 @@ void imu_raw_accel(float out[3])
     memcpy(out, s_raw_accel, sizeof(s_raw_accel));
 }
 
+int64_t imu_last_motion_us(void)
+{
+    return s_last_motion_us;
+}
+
 bool imu_read(float dt, sim_forces_t *out)
 {
     if (!s_ready) {
@@ -169,6 +176,11 @@ bool imu_read(float dt, sim_forces_t *out)
     const float shake_y = ay - s_lp[1];
     const float shake_z = az - s_lp[2];
     const float shake_px = SHAKE_GAIN * PX_PER_METER;
+
+    const float shake_sq = shake_x * shake_x + shake_y * shake_y + shake_z * shake_z;
+    if (shake_sq > IDLE_SHAKE_MPS2 * IDLE_SHAKE_MPS2) {
+        s_last_motion_us = esp_timer_get_time();
+    }
 
     out->gravity[0] = dx * g_px - shake_x * shake_px;
     out->gravity[1] = dy * g_px - shake_y * shake_px;

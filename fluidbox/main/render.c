@@ -137,6 +137,11 @@ void render_init(void)
 
     // The panel's contents are undefined until we have written every band once,
     // so the first frame must not skip any.
+    render_invalidate();
+}
+
+void render_invalidate(void)
+{
     for (int b = 0; b < BAND_COUNT; b++) {
         s_band_used_prev[b] = true;
     }

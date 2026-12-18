@@ -10,6 +10,9 @@
 
 void render_init(void);
 
+// Makes the next frame send every band, for a panel whose contents were lost.
+void render_invalidate(void);
+
 // Takes a snapshot of the simulation and paints it. Blocks until the last
 // band has been handed to the DMA engine.
 void render_frame(void);

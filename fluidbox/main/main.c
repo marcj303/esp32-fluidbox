@@ -30,6 +30,7 @@
 #define SIM_YIELD_TICKS 1
 #define BUTTON_PERIOD_MS 25
 #define STATS_PERIOD_MS 2000
+#define SCREEN_OFF_POLL_MS 50
 
 static const char *TAG = "fluidbox";
 
@@ -39,6 +40,9 @@ static i2c_master_bus_handle_t s_i2c_bus;
 // logger. Plain counters are fine: they are only used for a rate estimate.
 static volatile uint32_t s_frames;
 static volatile uint32_t s_steps;
+
+// Set by the simulation task, applied to the panel by the render task.
+static volatile bool s_screen_on = true;
 
 static esp_err_t i2c_init(void)
 {
@@ -57,7 +61,35 @@ static void render_task(void *arg)
 {
     (void)arg;
 
+    bool panel_on = true;
+    // False after a failed panel command. The panel state is then unknown.
+    bool panel_synced = true;
+
     for (;;) {
+        // Panel commands go out between frames, so they never overlap a band
+        // transfer.
+        const bool screen_on = s_screen_on;
+        if (screen_on != panel_on || !panel_synced) {
+            panel_on = screen_on;
+            const esp_err_t ret = display_sleep(!panel_on);
+            panel_synced = (ret == ESP_OK);
+            if (!panel_synced) {
+                // The next pass sends the command again.
+                ESP_LOGE(TAG, "display %s failed: %s", panel_on ? "wake" : "sleep",
+                         esp_err_to_name(ret));
+                vTaskDelay(pdMS_TO_TICKS(SCREEN_OFF_POLL_MS));
+                continue;
+            }
+            if (panel_on) {
+                render_invalidate();
+            }
+        }
+
+        if (!panel_on) {
+            vTaskDelay(pdMS_TO_TICKS(SCREEN_OFF_POLL_MS));
+            continue;
+        }
+
         render_frame();
         s_frames++;
 
@@ -80,6 +112,8 @@ static void sim_task(void *arg)
 
     int64_t last_us = esp_timer_get_time();
     int64_t last_button_us = last_us;
+    int64_t last_active_us = last_us;
+    int64_t screen_off_us = 0;
 
     for (;;) {
         const int64_t now = esp_timer_get_time();
@@ -101,8 +135,28 @@ static void sim_task(void *arg)
         if (now - last_button_us >= BUTTON_PERIOD_MS * 1000) {
             last_button_us = now;
             if (button_take_short_press()) {
-                ESP_LOGI(TAG, "PWR pressed, resetting fluid");
-                sim_reset();
+                last_active_us = now;
+                // A press on a dark screen only wakes it.
+                if (s_screen_on) {
+                    ESP_LOGI(TAG, "PWR pressed, resetting fluid");
+                    sim_reset();
+                }
+            }
+        }
+
+        const int64_t motion_us = imu_last_motion_us();
+        if (motion_us > last_active_us) {
+            last_active_us = motion_us;
+        }
+
+        if (IDLE_BLANK_MS > 0) {
+            if (s_screen_on && now - last_active_us >= (int64_t)IDLE_BLANK_MS * 1000) {
+                ESP_LOGI(TAG, "idle, screen off");
+                s_screen_on = false;
+                screen_off_us = now;
+            } else if (!s_screen_on && last_active_us > screen_off_us) {
+                ESP_LOGI(TAG, "activity, screen on");
+                s_screen_on = true;
             }
         }
 
