@@ -255,11 +255,12 @@
 #define IMU_MAP_Y(ax, ay, az) (-(ax))
 #define IMU_MAP_Z(ax, ay, az) (az)
 
-// A hard shake re-splits the dye. It takes HARD_SHAKE_COUNT samples with shake
-// above HARD_SHAKE_MPS2 within HARD_SHAKE_WINDOW_MS. Further shakes are ignored
-// for HARD_SHAKE_LOCKOUT_MS after it fires. Keep the threshold above the
-// "shake peak" that normal play reaches in the stats log. The IMU is read once
-// per simulation step, so a single sharp jolt can fall between two reads.
+// A hard shake gives the current colour mode random hues. It takes
+// HARD_SHAKE_COUNT samples with shake above HARD_SHAKE_MPS2 within
+// HARD_SHAKE_WINDOW_MS. Further shakes are ignored for HARD_SHAKE_LOCKOUT_MS
+// after it fires. Keep the threshold above the "shake peak" that normal play
+// reaches in the stats log. The IMU is read once per simulation step, so a
+// single sharp jolt can fall between two reads.
 #define HARD_SHAKE_MPS2 20.0f
 #define HARD_SHAKE_COUNT 3
 #define HARD_SHAKE_WINDOW_MS 1000

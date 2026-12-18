@@ -12,6 +12,7 @@
 #include "display.h"
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
@@ -161,8 +162,8 @@ static void sim_task(void *arg)
         // A hard shake on a dark screen only wakes it, through the motion check
         // below.
         if (imu_take_hard_shake() && s_screen_on) {
-            ESP_LOGI(TAG, "hard shake, splitting dye");
-            sim_dye_split();
+            ESP_LOGI(TAG, "hard shake, random hues");
+            render_random_hues(esp_random());
         }
 
         const int64_t motion_us = imu_last_motion_us();

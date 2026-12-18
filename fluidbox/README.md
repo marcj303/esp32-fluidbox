@@ -156,15 +156,21 @@ same ramp for both dyes, so they look like one liquid. The dye mode draws dye 0
 as water and dye 1 as lava.
 
 Every particle carries a dye tag, 0 or 1, which moves with it when the solver
-reorders the particle arrays. A BOOT press, a PWR reset and a hard shake (see
-[The hard shake](#the-hard-shake)) each split the fluid at its mean x:
-particles on the left get dye 0 and the rest get dye 1. The split follows the
-fluid rather than the box centre, so a pool tilted against one wall still gets
-both colours. Shaking then marbles the two colours together.
+reorders the particle arrays. A BOOT press and a PWR reset each split the fluid
+at its mean x: particles on the left get dye 0 and the rest get dye 1. The
+split follows the fluid rather than the box centre, so a pool tilted against
+one wall still gets both colours. Shaking then marbles the two colours together.
+
+A hard shake (see [The hard shake](#the-hard-shake)) keeps the mode but builds
+its ramps from random hues. A mode with one ramp gets one hue for the whole
+fluid. The dye mode gets two hues 90 to 270 degrees apart, so the two colours
+still contrast. Each random ramp runs from a dark shade of the hue through a
+light shade to white, with the saturation and value in `s_hue_sv`. The next
+BOOT press returns to the fixed ramps.
 
 The render task rebuilds the tables at the start of the first frame after a
-mode change. The ramps live in `s_ramps` and the modes in `s_modes`, both in
-`render.c`.
+mode or hue change. The ramps live in `s_ramps` and the modes in `s_modes`,
+both in `render.c`.
 
 ### Selling the third dimension
 
@@ -277,6 +283,7 @@ instead of sitting under permanent tension.
 tools/preview/build.sh        # empty box
 tools/preview/build.sh 780    # with a placeholder block of fluid
 tools/preview/build.sh 780 3  # the same, three BOOT presses on: the dye mode
+tools/preview/build.sh 780 3 12345  # the dye mode with random hues from seed 12345
 ```
 
 Geometry changes are far quicker to judge this way than by flashing, and because
@@ -538,7 +545,8 @@ while connecting USB still enters download mode. The firmware never drives it.
 
 ### The hard shake
 
-A hard shake re-splits the dye into left and right halves. It fires when
+A hard shake gives the current colour mode random hues (see
+[Colour modes and dye](#colour-modes-and-dye)). It fires when
 `HARD_SHAKE_COUNT` IMU samples (3) exceed `HARD_SHAKE_MPS2` (20 m/s^2, about 2 g)
 of shake within `HARD_SHAKE_WINDOW_MS` (1 s). Further shakes are then ignored for
 `HARD_SHAKE_LOCKOUT_MS` (2 s), so one shake fires once.
@@ -614,7 +622,7 @@ Everything adjustable is in [`main/config.h`](main/config.h).
 | Disable swirl | `ROTATION_GAIN` to 0 |
 | Screen dark sooner or later | `IDLE_BLANK_MS`; `AUTO_OFF_MS` for the battery power-off |
 | Wake on a lighter or only a harder pick-up | `IDLE_SHAKE_MPS2` down or up |
-| Different colours, or another mode | `s_ramps` and `s_modes` in `render.c` |
+| Different colours, or another mode | `s_ramps` and `s_modes` in `render.c`; `s_hue_sv` for the random hues |
 | Hard shake fires during play, or never | `HARD_SHAKE_MPS2` up or down; `HARD_SHAKE_COUNT` for how long it must last |
 
 ### Where the memory goes
