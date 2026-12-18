@@ -69,6 +69,15 @@ static const float s_hue_lc[RAMP_STOPS - 1][2] = {{0.40f, 0.20f}, {0.62f, 0.20f}
 #define GOLDEN_ANGLE 137.508f
 #define HUE_JITTER 25.0f
 
+// OKLCH hues in degrees of each band, by band count, until the first hard
+// shake. 29.2, 194.8, 328.4 and 109.8 are the hues of sRGB red, cyan, magenta
+// and yellow.
+static const float s_start_hues[DYE_COUNT][DYE_COUNT] = {
+    {COLOR_START_HUE},
+    {29.2f, COLOR_START_HUE},
+    {194.8f, 328.4f, 109.8f},
+};
+
 // Written only by render_next_band_count() and render_random_hues(), from one
 // task. Read only by the render task. A new seed steps the hue.
 static volatile int s_bands_request = 1;
@@ -128,15 +137,19 @@ static void hue_ramp(float hue, uint8_t out[RAMP_STOPS][3])
     memset(out[RAMP_STOPS - 1], 255, 3);
 }
 
-// Fills the ramp of each dye. The bands take hues spaced evenly round the
-// circle from the base hue, so they contrast. Ramps past the band count repeat
-// the first, because particles keep their tags until the next split.
+// Fills the ramp of each dye. Before the first hard shake the bands take the
+// start hues. After it they take hues spaced evenly round the circle from the
+// base hue, so they contrast. Ramps past the band count repeat the first,
+// because particles keep their tags until the next split.
 static void band_ramps(uint8_t out[DYE_COUNT][RAMP_STOPS][3])
 {
     for (int dye = 0; dye < DYE_COUNT; dye++) {
         const int k = (dye < s_bands) ? dye : 0;
-        const float hue = s_hue_base + 360.0f * (float)k / (float)s_bands;
-        hue_ramp(fmodf(hue, 360.0f), out[dye]);
+        float hue = s_start_hues[s_bands - 1][k];
+        if (s_hue_seed != 0) {
+            hue = fmodf(s_hue_base + 360.0f * (float)k / (float)s_bands, 360.0f);
+        }
+        hue_ramp(hue, out[dye]);
     }
 }
 

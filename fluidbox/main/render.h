@@ -14,8 +14,9 @@ void render_init(void);
 void render_invalidate(void);
 
 // Selects the next colour band count, 1 to 3, then 1 again, and returns it.
-// Pass it to sim_dye_split(). The hues do not change. The next frame applies
-// it. Call from one task only.
+// Pass it to sim_dye_split(). Before the first render_random_hues() call,
+// each count has fixed hues. After it, the base hue does not change. The next
+// frame applies it. Call from one task only.
 int render_next_band_count(void);
 
 // Steps the hues to new ones, using seed for a small random offset. The band
