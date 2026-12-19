@@ -154,13 +154,22 @@ static void sim_task(void *arg)
                     sim_reset();
                 }
             }
-            if (button_take_press(BUTTON_BOOT) == BUTTON_PRESS_SHORT) {
+            const button_press_t boot = button_take_press(BUTTON_BOOT);
+            if (boot != BUTTON_PRESS_NONE) {
                 last_active_us = now;
-                if (s_screen_on) {
-                    const int bands = render_next_band_count();
-                    sim_dye_split(bands);
-                    ESP_LOGI(TAG, "BOOT pressed, colour bands %d", bands);
+            }
+            if (boot == BUTTON_PRESS_SHORT && s_screen_on) {
+                const int bands = render_next_band_count();
+                sim_dye_split(bands);
+                ESP_LOGI(TAG, "BOOT pressed, colour bands %d", bands);
+            } else if (boot == BUTTON_PRESS_LONG && s_screen_on) {
+                const bool sand = !sim_sand();
+                sim_set_sand(sand);
+                // Sand starts as a settled pile.
+                if (sand) {
+                    sim_reset();
                 }
+                ESP_LOGI(TAG, "BOOT held, material %s", sand ? "sand" : "fluid");
             }
 
             // A touch on a dark screen only wakes it. The poke holds until the
