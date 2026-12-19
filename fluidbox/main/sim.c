@@ -108,6 +108,10 @@ static uint32_t s_rng = 0x2545F491u;
 // The band count of the last split. sim_reset() splits into it again.
 static int s_dye_bands = 1;
 
+static bool s_sand;
+static float s_wall_restitution = WALL_RESTITUTION;
+static float s_wall_friction = WALL_FRICTION;
+
 static inline float rand_unit(void)
 {
     s_rng ^= s_rng << 13;
@@ -214,6 +218,18 @@ void sim_dye_split(int bands)
     for (int i = 0; i < s_count; i++) {
         s_p->dye[i] = band_of_bin[dye_bin(s_p->pos[i][0])];
     }
+}
+
+void sim_set_sand(bool sand)
+{
+    s_sand = sand;
+    s_wall_restitution = sand ? SAND_WALL_RESTITUTION : WALL_RESTITUTION;
+    s_wall_friction = sand ? SAND_WALL_FRICTION : WALL_FRICTION;
+}
+
+bool sim_sand(void)
+{
+    return s_sand;
 }
 
 void sim_init(void)
@@ -454,10 +470,15 @@ static void compute_densities_and_viscosity(float dt)
 // a pair recorded by the density pass may already have been driven apart past
 // the smoothing radius by the time it is reached, and it has to drop out exactly
 // as it would have when rediscovered.
-static inline void relax_pair(int i, int j, float xi, float yi, float zi,
-                              float p_i, float pn_i, float dt2, float h2,
-                              float inv_h, float *mx, float *my, float *mz,
-                              int *clamped)
+//
+// In sand mode step_i is the motion of i so far this step, without the moves
+// held in mx, my and mz.
+//
+// A call per pair costs about 1 ms of relaxation per step.
+static inline __attribute__((always_inline)) void
+relax_pair(int i, int j, float xi, float yi, float zi, float p_i, float pn_i,
+           float dt2, float h2, float inv_h, float *mx, float *my, float *mz,
+           int *clamped, bool sand, const float step_i[3])
 {
     const float dx = s_p->pos[j][0] - xi;
     const float dy = s_p->pos[j][1] - yi;
@@ -497,6 +518,36 @@ static inline void relax_pair(int i, int j, float xi, float yi, float zi,
     *mx -= sx;
     *my -= sy;
     *mz -= sz;
+
+    if (!sand || d <= 0.0f) {
+        return;
+    }
+
+    // Slip of j against i over this step, across the pair normal.
+    const float ux = dx * inv_r, uy = dy * inv_r, uz = dz * inv_r;
+    float tx = (s_p->pos[j][0] - s_p->old[j][0]) - (step_i[0] + *mx);
+    float ty = (s_p->pos[j][1] - s_p->old[j][1]) - (step_i[1] + *my);
+    float tz = (s_p->pos[j][2] - s_p->old[j][2]) - (step_i[2] + *mz);
+    const float tn = tx * ux + ty * uy + tz * uz;
+    tx -= tn * ux;
+    ty -= tn * uy;
+    tz -= tn * uz;
+
+    // Static friction cancels the whole slip. Kinetic friction cancels a
+    // share below MU_KINETIC / MU_STATIC. Each particle takes half.
+    const float t2 = tx * tx + ty * ty + tz * tz;
+    const float hold = SAND_MU_STATIC * d;
+    float k = 0.5f;
+    if (t2 > hold * hold) {
+        k = 0.5f * SAND_MU_KINETIC * d / sqrtf(t2);
+    }
+
+    s_p->pos[j][0] -= k * tx;
+    s_p->pos[j][1] -= k * ty;
+    s_p->pos[j][2] -= k * tz;
+    *mx += k * tx;
+    *my += k * ty;
+    *mz += k * tz;
 }
 
 // Double density relaxation. Ordinary pressure is signed, so a particle in a
@@ -514,10 +565,17 @@ static void relax_positions(float dt)
     const float dt2 = dt * dt;
 
     int clamped = 0;
+    const bool sand = s_sand;
+    float step_i[3] = {0.0f, 0.0f, 0.0f};
 
     // Turn densities into pressures once, rather than for every pair.
     for (int i = 0; i < s_count; i++) {
-        s_press[i][0] = K_PRESSURE * (s_density[i] - s_rest_density);
+        float p = K_PRESSURE * (s_density[i] - s_rest_density);
+        // Sand has no cohesion.
+        if (sand && p < 0.0f) {
+            p = 0.0f;
+        }
+        s_press[i][0] = p;
         s_press[i][1] = K_NEAR_PRESSURE * s_density_near[i];
     }
 
@@ -528,11 +586,16 @@ static void relax_positions(float dt)
             const float pn_i = s_press[i][1];
 
             float mx = 0.0f, my = 0.0f, mz = 0.0f;  // accumulated move for i
+            if (sand) {
+                for (int a = 0; a < 3; a++) {
+                    step_i[a] = s_p->pos[i][a] - s_p->old[i][a];
+                }
+            }
 
             const uint32_t k1 = s_pair_off[i + 1];
             for (uint32_t k = s_pair_off[i]; k < k1; k++) {
                 relax_pair(i, s_pair[k], xi, yi, zi, p_i, pn_i, dt2, h2, inv_h,
-                           &mx, &my, &mz, &clamped);
+                           &mx, &my, &mz, &clamped, sand, step_i);
             }
 
             s_p->pos[i][0] += mx;
@@ -558,6 +621,11 @@ static void relax_positions(float dt)
                 const float pn_i = s_press[i][1];
 
                 float mx = 0.0f, my = 0.0f, mz = 0.0f;
+                if (sand) {
+                    for (int a = 0; a < 3; a++) {
+                        step_i[a] = s_p->pos[i][a] - s_p->old[i][a];
+                    }
+                }
 
                 for (int run = 0; run < nb.runs; run++) {
                     int j = nb.start[run];
@@ -566,7 +634,7 @@ static void relax_positions(float dt)
                     }
                     for (; j < nb.end[run]; j++) {
                         relax_pair(i, j, xi, yi, zi, p_i, pn_i, dt2, h2, inv_h,
-                                   &mx, &my, &mz, &clamped);
+                                   &mx, &my, &mz, &clamped, sand, step_i);
                     }
                 }
 
@@ -586,7 +654,7 @@ static inline void wall_response(int i, float nx, float ny, float nz)
 {
     const float vn = s_p->vel[i][0] * nx + s_p->vel[i][1] * ny + s_p->vel[i][2] * nz;
     if (vn > 0.0f) {
-        const float k = (1.0f + WALL_RESTITUTION) * vn;
+        const float k = (1.0f + s_wall_restitution) * vn;
         s_p->vel[i][0] -= k * nx;
         s_p->vel[i][1] -= k * ny;
         s_p->vel[i][2] -= k * nz;
@@ -596,10 +664,10 @@ static inline void wall_response(int i, float nx, float ny, float nz)
     // acts only along the surface and never fights the restitution above.
     const float keep =
         s_p->vel[i][0] * nx + s_p->vel[i][1] * ny + s_p->vel[i][2] * nz;
-    const float restore = keep * (1.0f - WALL_FRICTION);
-    s_p->vel[i][0] = s_p->vel[i][0] * WALL_FRICTION + restore * nx;
-    s_p->vel[i][1] = s_p->vel[i][1] * WALL_FRICTION + restore * ny;
-    s_p->vel[i][2] = s_p->vel[i][2] * WALL_FRICTION + restore * nz;
+    const float restore = keep * (1.0f - s_wall_friction);
+    s_p->vel[i][0] = s_p->vel[i][0] * s_wall_friction + restore * nx;
+    s_p->vel[i][1] = s_p->vel[i][1] * s_wall_friction + restore * ny;
+    s_p->vel[i][2] = s_p->vel[i][2] * s_wall_friction + restore * nz;
 }
 
 // The interior of the case: a rounded rectangle in x and y, extruded through

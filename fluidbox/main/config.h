@@ -237,6 +237,22 @@
 // left the fluid crawling along the walls instead of sliding into a corner.
 #define WALL_FRICTION 0.96f
 
+// Sand mode, toggled by a long BOOT press. Ordinary pressure only pushes, so
+// the grains have no cohesion.
+//
+// Grain friction is Coulomb friction on positions. A pair whose sideways slip
+// in one step is below MU_STATIC times its normal push locks together. A pair
+// that slips more loses MU_KINETIC times the push from its slip. MU_STATIC sets
+// the angle of repose: atan(0.62) is about 32 degrees. Keep MU_KINETIC at or
+// below MU_STATIC.
+#define SAND_MU_STATIC 0.62f
+#define SAND_MU_KINETIC 0.55f
+
+// Wall bounce and drag in sand mode. They replace WALL_RESTITUTION and
+// WALL_FRICTION.
+#define SAND_WALL_RESTITUTION 0.0f
+#define SAND_WALL_FRICTION 0.70f
+
 // ---------------------------------------------------------------------------
 // IMU
 // ---------------------------------------------------------------------------

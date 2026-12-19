@@ -58,6 +58,11 @@ void sim_reset(void);
 // Call only from the task that calls sim_step().
 void sim_dye_split(int bands);
 
+// Selects sand or fluid. Particles keep their positions and velocities. Call
+// only from the task that calls sim_step().
+void sim_set_sand(bool sand);
+bool sim_sand(void);
+
 // Advances the fluid by dt_real seconds of wall-clock time.
 void sim_step(float dt_real, const sim_forces_t *forces);
 
