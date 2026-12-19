@@ -29,6 +29,7 @@ typedef struct {
     bool stable_state;
     int agree_count;
     int64_t press_started_us;
+    bool long_reported;
     bool pending_short_press;
 } button_state_t;
 
@@ -177,16 +178,16 @@ static bool read_pressed(button_id_t id, bool *pressed)
     }
 }
 
-bool button_take_short_press(button_id_t id)
+button_press_t button_take_press(button_id_t id)
 {
     if ((unsigned)id >= BUTTON_COUNT) {
-        return false;
+        return BUTTON_PRESS_NONE;
     }
     button_state_t *b = &s_buttons[id];
 
     bool pressed;
     if (!read_pressed(id, &pressed)) {
-        return false;
+        return BUTTON_PRESS_NONE;
     }
 
     if (pressed == b->stable_state) {
@@ -197,19 +198,23 @@ bool button_take_short_press(button_id_t id)
 
         if (pressed) {
             b->press_started_us = esp_timer_get_time();
-        } else {
-            // A long PWR hold is the hardware power-off gesture. Long holds
-            // are ignored on every button.
-            const int64_t held_ms = (esp_timer_get_time() - b->press_started_us) / 1000;
-            if (held_ms <= SHORT_PRESS_MAX_MS) {
-                b->pending_short_press = true;
-            }
+            b->long_reported = false;
+        } else if (!b->long_reported) {
+            b->pending_short_press = true;
         }
     }
 
     if (b->pending_short_press) {
         b->pending_short_press = false;
-        return true;
+        return BUTTON_PRESS_SHORT;
     }
-    return false;
+
+    if (b->stable_state && !b->long_reported) {
+        const int64_t held_ms = (esp_timer_get_time() - b->press_started_us) / 1000;
+        if (held_ms > SHORT_PRESS_MAX_MS) {
+            b->long_reported = true;
+            return BUTTON_PRESS_LONG;
+        }
+    }
+    return BUTTON_PRESS_NONE;
 }

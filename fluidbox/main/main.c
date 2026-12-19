@@ -145,14 +145,16 @@ static void sim_task(void *arg)
         if (now - last_button_us >= BUTTON_PERIOD_MS * 1000) {
             last_button_us = now;
             // A press on a dark screen only wakes it.
-            if (button_take_short_press(BUTTON_PWR)) {
+            // A long PWR hold is the hardware power-off gesture, so only a
+            // short press acts.
+            if (button_take_press(BUTTON_PWR) == BUTTON_PRESS_SHORT) {
                 last_active_us = now;
                 if (s_screen_on) {
                     ESP_LOGI(TAG, "PWR pressed, resetting fluid");
                     sim_reset();
                 }
             }
-            if (button_take_short_press(BUTTON_BOOT)) {
+            if (button_take_press(BUTTON_BOOT) == BUTTON_PRESS_SHORT) {
                 last_active_us = now;
                 if (s_screen_on) {
                     const int bands = render_next_band_count();

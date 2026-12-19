@@ -10,9 +10,8 @@
 //
 // The BOOT button reads on GPIO0 on both boards. GPIO0 is only ever an input.
 //
-// Only short presses are reported. A long PWR hold is wired straight into the
-// AXP2101 power chip and cuts power in hardware, so that behaviour is left
-// alone.
+// A long PWR hold is wired straight into the AXP2101 power chip and cuts power
+// in hardware, so that behaviour is left alone.
 
 typedef enum {
     BUTTON_PWR,
@@ -20,9 +19,16 @@ typedef enum {
     BUTTON_COUNT,
 } button_id_t;
 
+typedef enum {
+    BUTTON_PRESS_NONE,
+    BUTTON_PRESS_SHORT,  // released within SHORT_PRESS_MAX_MS
+    BUTTON_PRESS_LONG,   // still held at SHORT_PRESS_MAX_MS
+} button_press_t;
+
 // Returns the PWR result. A BOOT failure is logged, and BOOT then never
 // reports a press.
 esp_err_t button_init(i2c_master_bus_handle_t bus);
 
-// Call periodically. Returns true exactly once per completed short press.
-bool button_take_short_press(button_id_t id);
+// Call periodically. Returns each press exactly once. A long press is returned
+// while the button is still held, and its release returns nothing.
+button_press_t button_take_press(button_id_t id);
