@@ -501,6 +501,42 @@ particle's radius and made each pass ~40% slower. Fixing the physics fixed the
 frame rate at the same time. `rho` in the log should sit at `rest_density`; if it
 drifts above, raise `K_PRESSURE`.
 
+### Sand
+
+A long BOOT press switches between fluid and sand. The switch to sand re-seeds
+the particles as a settled block, as a PWR press does. The switch back to fluid
+keeps the particles where they are.
+
+Sand runs on the same solver with three changes. Ordinary pressure is clamped at
+zero, so grains push but never pull, and the surface has no cohesion. The walls
+use `SAND_WALL_RESTITUTION` (0) and `SAND_WALL_FRICTION` (0.70) instead of the
+fluid values, so grains land without a bounce and drag along the walls.
+
+The third change is friction between grains. For each pair, `relax_pair()` takes
+the sideways slip over the step: the step's displacement of one particle minus
+the other, with the part along the pair normal removed. A slip below
+`SAND_MU_STATIC` (0.62) times the pair's normal push is cancelled, so the pair
+locks. A larger slip loses `SAND_MU_KINETIC` (0.55) times the push. This is
+Coulomb friction applied to positions. Velocity is recovered from displacement,
+so the friction removes real momentum, as viscosity does.
+
+Static friction gives the pile an angle of repose of about atan(0.62), or 32
+degrees. A pile tilted less than that holds its slope, and a steeper tilt starts
+an avalanche. Grains deep in the pile carry the largest push, so they lock
+first. A higher `SAND_MU_STATIC` locks the bottom of the pile while the surface
+runs over it.
+
+The box is about four grains deep, so most grains touch the glass or the back
+panel. Wall friction is a drag on velocity, not a lock, so grains slide slowly
+down the glass instead of sticking to it.
+
+Friction reads `old[]` for both particles of every pair, and it costs about 70%
+more relaxation time than the fluid at the same density. Measured on the
+AMOLED-2.06 with the board tilted, relaxation takes 16.5 ms against 9.6 ms, and
+the step rate is 25/s against 30/s. Fluid mode skips the friction with one
+branch per pair. `relax_pair()` is forced inline, because a call per pair costs
+about 1 ms of relaxation per step even in fluid mode.
+
 ---
 
 ## 4. Motion
@@ -561,8 +597,10 @@ calmer surface, raise it for snappier motion.
 ### The PWR and BOOT buttons
 
 A short PWR press re-seeds the fluid. A short BOOT press selects the next colour
-band count. Both are debounced, and only fire on release if the press was shorter
-than 1.5 s.
+band count. Holding BOOT for 1.5 s switches between fluid and sand (see
+[Sand](#sand)). Both buttons are debounced. A short press fires on release if it
+was shorter than 1.5 s. A long press fires once while the button is still held,
+and its release does nothing. The firmware ignores a long PWR press.
 
 On the AMOLED-1.8 it is read from pin 4 of the TCA9554 IO expander over I2C. The
 init code only ever changes the direction bit of pin 4; the other pins on that
@@ -655,7 +693,9 @@ between `accel` and `sram`.
 | `sram` | ~149 KB | Internal heap |
 
 Events print on their own lines. A touch prints `touch at x,y` once per contact,
-with the first point in screen pixels.
+with the first point in screen pixels. A long BOOT press prints
+`BOOT held, material sand` or `BOOT held, material fluid`. Sand runs at about
+25-30 steps/s.
 
 ---
 
@@ -668,6 +708,9 @@ Everything adjustable is in [`main/config.h`](main/config.h).
 | More particles | `PARTICLE_COUNT`. `PARTICLE_MAX` follows it, and each particle takes about 167 bytes of static DRAM, so about 70 more fit before the link fails |
 | Thicker, more syrupy | `VISC_SIGMA` up |
 | Bouncier fluid | `WALL_RESTITUTION` up |
+| Steeper or flatter sand pile | `SAND_MU_STATIC` up or down. At 0.7 the bottom of the pile locks while the surface runs over it |
+| Sand that slides faster or slower | `SAND_MU_KINETIC` down or up, never above `SAND_MU_STATIC` |
+| Sand that drags more along the walls | `SAND_WALL_FRICTION` down |
 | Faster, more frantic | `TIME_SCALE` up — watch for simmering |
 | More dramatic shakes | `SHAKE_GAIN` up |
 | More white / whiter sooner | `SPEED_COLOR_MAX` down (settled is ~150, hard shake exceeds 10000) |
